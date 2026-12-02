@@ -1,0 +1,13 @@
+$kind: http-request
+name: delete_game_success
+url: "{{base_url}}/api/games/{{game_id}}"
+method: DELETE
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Deleted game returns 204 with no body", () => {
+        pm.response.to.have.status(204);
+        pm.expect(pm.response.text()).to.eql("");
+      });
+order: 8000

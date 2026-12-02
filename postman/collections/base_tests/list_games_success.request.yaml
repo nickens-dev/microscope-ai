@@ -1,0 +1,22 @@
+$kind: http-request
+name: list_games_success
+url: "{{base_url}}/api/games"
+method: GET
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Response status is 200", () => pm.response.to.have.status(200));
+      const games = pm.response.json();
+      pm.test("Saved games include the created game and ordered players", () => {
+        pm.expect(games).to.be.an("array");
+        const created = games.find(game => game.id === pm.environment.get("game_id"));
+        pm.expect(created).to.exist;
+        pm.expect(created.players.map(player => player.seat)).to.eql([1, 2]);
+      });
+      pm.test("Games are newest first", () => {
+        for (let i = 1; i < games.length; i++) {
+          pm.expect(Date.parse(games[i - 1].updatedAt)).to.be.at.least(Date.parse(games[i].updatedAt));
+        }
+      });
+order: 6500

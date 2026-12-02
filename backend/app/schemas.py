@@ -8,6 +8,7 @@ Python attributes use snake_case. JSON properties use camelCase aliases where
 needed, such as ``big_picture`` becoming ``bigPicture``.
 """
 
+from typing import Literal
 from enum import StrEnum
 from datetime import datetime
 from uuid import UUID
@@ -131,3 +132,92 @@ class GameResponse(BaseModel):
         "populate_by_name": True,
         "from_attributes": True,
     }
+
+class CardType(StrEnum):
+    PERIOD = "Period"
+    EVENT = "Event"
+    SCENE = "Scene"
+
+
+class CardTone(StrEnum):
+    LIGHT = "light"
+    DARK = "dark"
+
+
+class CardContentInput(BaseModel):
+    """Editable card content. Parent, type, and order are server-validated."""
+
+    title: str = Field(min_length=1, max_length=200)
+    summary: str = ""
+    body: str = ""
+    notes: str = ""
+    tone: CardTone = CardTone.LIGHT
+
+    model_config = {"extra": "forbid"}
+
+    @model_validator(mode="after")
+    def validate_title(self):
+        self.title = self.title.strip()
+        if not self.title:
+            raise ValueError("Card title cannot be blank.")
+        return self
+
+
+class CreateCardInput(CardContentInput):
+    type: CardType
+    parent_id: UUID | None = Field(default=None, alias="parentId")
+
+    model_config = {"populate_by_name": True, "extra": "forbid"}
+
+
+class CardResponse(CardContentInput):
+    id: UUID
+    game_id: UUID = Field(alias="gameId")
+    parent_id: UUID | None = Field(alias="parentId")
+    type: CardType
+    position: int
+    created_at: datetime = Field(alias="createdAt")
+    updated_at: datetime = Field(alias="updatedAt")
+
+    model_config = {"populate_by_name": True, "from_attributes": True}
+
+
+class FlowState(BaseModel):
+    step: Literal["setup", "declare_focus", "lens_creates", "table_creates", "lens_finishes", "choose_legacy", "explore_legacy", "complete"] = "setup"
+    roundNumber: int = 1
+    lensSeat: int = 1
+    activeSeat: int = 1
+    tableIndex: int = 0
+    focus: str = ""
+    legacy: str = ""
+    legacies: list[str] = Field(default_factory=list)
+    paletteYes: str = ""
+    paletteNo: str = ""
+    existingCardIds: list[str] = Field(default_factory=list)
+    usedCardIds: list[str] = Field(default_factory=list)
+
+
+class FlowCommand(BaseModel):
+    action: Literal["start", "set_focus", "advance", "set_legacy", "finish", "undo"]
+    expectedRevision: int = Field(ge=0)
+    text: str = Field(default="", max_length=2000)
+    cardIds: list[UUID] = Field(default_factory=list, max_length=2)
+    paletteYes: str = Field(default="", max_length=10000)
+    paletteNo: str = Field(default="", max_length=10000)
+    model_config = {"extra": "forbid"}
+
+
+class FlowActionResponse(BaseModel):
+    revision: int
+    kind: str
+    payload: dict
+    roundNumber: int
+    activeSeat: int
+    createdAt: datetime
+
+
+class FlowResponse(BaseModel):
+    revision: int
+    state: FlowState
+    canUndo: bool
+    recentActions: list[FlowActionResponse]

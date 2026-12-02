@@ -1,0 +1,146 @@
+"""Persisted, server-validated Lens-round transitions."""
+from uuid import UUID
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select, update
+from sqlalchemy.dialects.sqlite import insert
+from sqlalchemy.orm import Session
+from app.database import get_database_session
+from app.models import CardModel, FlowModel, FlowActionModel, GameModel, utc_now
+from app.schemas import FlowCommand, FlowResponse, FlowState, FlowActionResponse
+
+router = APIRouter(prefix="/api/games/{game_id}/flow", tags=["Game flow"])
+CONTRIBUTION_STEPS = {"lens_creates", "table_creates", "lens_finishes", "explore_legacy"}
+
+
+def require_game(game_id, session):
+    game = session.get(GameModel, str(game_id))
+    if game is None:
+        raise HTTPException(404, "Game not found")
+    return game
+
+
+def actions_for(game_id, session):
+    return list(session.scalars(select(FlowActionModel).where(FlowActionModel.game_id == str(game_id)).order_by(FlowActionModel.revision)))
+
+
+def undo_target(actions):
+    undone = {action.payload["targetRevision"] for action in actions if action.kind == "undo"}
+    return next((action for action in reversed(actions) if action.kind != "undo" and action.revision not in undone), None)
+
+
+def response_for(game_id, session):
+    flow = session.get(FlowModel, str(game_id))
+    actions = actions_for(game_id, session)
+    state = FlowState.model_validate(flow.state) if flow else FlowState()
+    return FlowResponse(revision=flow.revision if flow else 0, state=state, canUndo=undo_target(actions) is not None,
+        recentActions=[FlowActionResponse(revision=a.revision, kind=a.kind, payload=a.payload,
+            roundNumber=a.before["roundNumber"], activeSeat=a.before["activeSeat"], createdAt=a.created_at) for a in actions[-20:]])
+
+
+@router.get("", response_model=FlowResponse)
+def get_flow(game_id: UUID, session: Session = Depends(get_database_session)):
+    require_game(game_id, session)
+    return response_for(game_id, session)
+
+
+@router.post("/actions", response_model=FlowResponse)
+def apply_flow_action(game_id: UUID, command: FlowCommand, session: Session = Depends(get_database_session)):
+    game = require_game(game_id, session)
+    # Acquire SQLite's write lock before reading the revision, including first-use races.
+    session.execute(insert(FlowModel).values(game_id=str(game_id), revision=0, state=FlowState().model_dump()).on_conflict_do_nothing(index_elements=["game_id"]))
+    session.expire_all()
+    flow = session.get(FlowModel, str(game_id))
+    if flow.revision != command.expectedRevision:
+        session.rollback()
+        raise HTTPException(409, "Game flow changed. Reload the flow before trying again.")
+    before = FlowState.model_validate(flow.state)
+    state = before.model_copy(deep=True)
+    cards = list(session.scalars(select(CardModel).where(CardModel.game_id == str(game_id))))
+    card_map = {card.id: card for card in cards}
+    players = len(game.players)
+    others = [(state.lensSeat + offset - 1) % players + 1 for offset in range(1, players)]
+    payload = {"text": command.text.strip(), "cardIds": [str(id) for id in command.cardIds]}
+
+    def reject(message):
+        session.rollback()
+        raise HTTPException(422, message)
+
+    def enter(step, seat):
+        state.step = step
+        state.activeSeat = seat
+        if step in CONTRIBUTION_STEPS:
+            state.existingCardIds = list(card_map)
+
+    if command.action == "undo":
+        target = undo_target(actions_for(game_id, session))
+        if target is None:
+            reject("There is no flow action to undo.")
+        state = FlowState.model_validate(target.before)
+        payload = {"targetRevision": target.revision}
+    elif command.action == "start" and state.step == "setup":
+        periods = [c for c in cards if c.type == "Period"]
+        if len(periods) < 2:
+            reject("Create at least two Periods for your starting and ending bookends before starting rounds.")
+        state.paletteYes = command.paletteYes.strip()
+        state.paletteNo = command.paletteNo.strip()
+        payload.update(paletteYes=state.paletteYes, paletteNo=state.paletteNo)
+        enter("declare_focus", state.lensSeat)
+    elif command.action == "set_focus" and state.step == "declare_focus":
+        if not payload["text"]:
+            reject("Enter a Focus for this round.")
+        state.focus = payload["text"]
+        enter("lens_creates", state.lensSeat)
+    elif command.action == "set_legacy" and state.step == "choose_legacy":
+        if not payload["text"]:
+            reject("Choose a Legacy before continuing.")
+        state.legacy = payload["text"]
+        if state.legacy not in state.legacies:
+            state.legacies.append(state.legacy)
+        enter("explore_legacy", state.activeSeat)
+    elif command.action == "advance" and state.step in CONTRIBUTION_STEPS:
+        ids = payload["cardIds"]
+        maximum = 2 if state.step == "lens_creates" else 1
+        if not 1 <= len(ids) <= maximum or len(set(ids)) != len(ids):
+            reject("Select one contribution card (or two nested cards for the Lens opening).")
+        if any(id not in card_map for id in ids):
+            reject("Every contribution must belong to this history.")
+        if any(id in state.existingCardIds or id in state.usedCardIds for id in ids):
+            reject("Choose cards created during this turn and not used by an earlier contribution.")
+        if len(ids) == 2 and not (card_map[ids[0]].parent_id == ids[1] or card_map[ids[1]].parent_id == ids[0]):
+            reject("The Lens opening's two cards must be a parent and child.")
+        if state.step == "explore_legacy" and card_map[ids[0]].type not in {"Event", "Scene"}:
+            reject("Explore a Legacy with an Event or Scene.")
+        state.usedCardIds.extend(ids)
+        if state.step == "lens_creates":
+            state.tableIndex = 0
+            enter("table_creates", others[0])
+        elif state.step == "table_creates":
+            state.tableIndex += 1
+            if state.tableIndex < len(others):
+                enter("table_creates", others[state.tableIndex])
+            else:
+                enter("lens_finishes", state.lensSeat)
+        elif state.step == "lens_finishes":
+            enter("choose_legacy", (state.lensSeat - 2) % players + 1)
+        else:
+            state.roundNumber += 1
+            state.lensSeat = state.lensSeat % players + 1
+            state.focus = ""
+            state.legacy = ""
+            enter("declare_focus", state.lensSeat)
+    elif command.action == "finish" and state.step == "declare_focus":
+        enter("complete", state.lensSeat)
+    else:
+        reject("That action is not allowed at the current step.")
+
+    revision = flow.revision + 1
+    result = session.execute(update(FlowModel).where(FlowModel.game_id == str(game_id), FlowModel.revision == command.expectedRevision).values(state=state.model_dump(), revision=revision))
+    if result.rowcount != 1:
+        session.rollback()
+        raise HTTPException(409, "Game flow changed. Reload the flow before trying again.")
+    session.add(FlowActionModel(game_id=str(game_id), revision=revision, kind=command.action, payload=payload, before=before.model_dump(), after=state.model_dump()))
+    game.status = "setup" if state.step == "setup" else "complete" if state.step == "complete" else "active"
+    game.updated_at = utc_now()
+    session.commit()
+    session.expire_all()
+    return response_for(game_id, session)

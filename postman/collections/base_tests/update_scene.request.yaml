@@ -1,0 +1,27 @@
+$kind: http-request
+name: update_scene
+url: "{{base_url}}/api/games/{{game_id}}/cards/{{scene_id}}"
+method: PUT
+body:
+  type: json
+  content: |-
+    {
+      "title": "Updated scene",
+      "summary": "Updated summary",
+      "body": "Updated details",
+      "notes": "Updated notes",
+      "tone": "dark"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Edited scene is saved", () => {
+        pm.response.to.have.status(200);
+        const card = pm.response.json();
+        pm.expect(card.title).to.eql("Updated scene");
+        pm.expect(card.tone).to.eql("dark");
+        pm.expect(card.body).to.eql("Updated details");
+        pm.expect(card.notes).to.eql("Updated notes");
+      });
+order: 7500

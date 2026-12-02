@@ -1,0 +1,17 @@
+$kind: http-request
+name: flow_requires_bookends
+url: "{{base_url}}/api/games/{{game_id}}/flow/actions"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "action": "start",
+      "expectedRevision": {{flow_revision}}
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Two bookend Periods are required", () => pm.response.to.have.status(422));
+order: 7903

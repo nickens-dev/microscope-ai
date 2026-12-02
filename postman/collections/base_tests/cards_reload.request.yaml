@@ -1,0 +1,21 @@
+$kind: http-request
+name: cards_reload
+url: "{{base_url}}/api/games/{{game_id}}/cards"
+method: GET
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Reload restores tree and edited content", () => {
+        pm.response.to.have.status(200);
+        const cards = pm.response.json();
+        pm.expect(cards.length).to.eql(3);
+        const scene = cards.find(card => card.id === pm.environment.get("scene_id"));
+        pm.expect(scene.parentId).to.eql(pm.environment.get("event_id"));
+        pm.expect(scene.title).to.eql("Updated scene");
+        pm.expect(scene.summary).to.eql("Updated summary");
+        pm.expect(scene.body).to.eql("Updated details");
+        pm.expect(scene.notes).to.eql("Updated notes");
+        pm.expect(scene.tone).to.eql("dark");
+      });
+order: 7600

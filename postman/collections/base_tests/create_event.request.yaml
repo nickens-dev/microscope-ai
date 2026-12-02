@@ -1,0 +1,31 @@
+$kind: http-request
+name: create_event
+url: "{{base_url}}/api/games/{{game_id}}/cards"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "type": "Event",
+      "parentId": "{{period_id}}",
+      "title": "Test Event",
+      "summary": "Saved summary",
+      "body": "Saved details",
+      "notes": "Saved notes",
+      "tone": "light"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Created Event with saved content", () => {
+        pm.response.to.have.status(201);
+        const card = pm.response.json();
+        pm.expect(card.type).to.eql("Event");
+        pm.expect(card.gameId).to.eql(pm.environment.get("game_id"));
+        pm.expect(card.position).to.eql(0);
+        pm.expect(card.title).to.eql("Test Event");
+        pm.expect(card.parentId).to.eql(pm.environment.get("period_id"));
+        pm.environment.set("event_id", card.id);
+      });
+order: 7300

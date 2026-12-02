@@ -1,0 +1,13 @@
+$kind: http-request
+name: get_deleted_game
+url: "{{base_url}}/api/games/{{game_id}}"
+method: GET
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Deleted game cannot be resumed", () => {
+        pm.response.to.have.status(404);
+        pm.expect(pm.response.json().detail).to.eql("Game not found");
+      });
+order: 9000

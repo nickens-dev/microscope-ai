@@ -1,0 +1,17 @@
+$kind: http-request
+name: reject_invalid_card_nesting
+url: "{{base_url}}/api/games/{{game_id}}/cards"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "type": "Scene",
+      "title": "Invalid root scene"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Scene cannot be added directly to history", () => pm.response.to.have.status(422));
+order: 7700

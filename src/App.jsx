@@ -1,17 +1,6 @@
-import { useMemo, useState } from 'react'
-import { createGame } from "./api/games.js";
-
-const seedCards = [
-  { id: 'history', type: 'History', title: 'The empire learns to remember', summary: 'A civilization discovers that memory can be mined, traded, and weaponized.', tone: 'light', parent: null },
-  { id: 'p1', type: 'Period', title: 'The age of private memory', summary: 'Memory belongs only to the person who lived it.', tone: 'light', parent: 'history' },
-  { id: 'p2', type: 'Period', title: 'The Archive Ascendant', summary: 'A public archive becomes the heart of imperial power.', tone: 'dark', parent: 'history' },
-  { id: 'p3', type: 'Period', title: 'The merciful forgetting', summary: 'The empire chooses which truths it can survive.', tone: 'light', parent: 'history' },
-  { id: 'e1', type: 'Event', title: 'The first stolen childhood', summary: 'A magistrate proves a memory can be removed without killing its owner.', tone: 'dark', parent: 'p1' },
-  { id: 'e2', type: 'Event', title: 'The city opens its mind', summary: 'Millions donate a single memory to create the Archive.', tone: 'light', parent: 'p2' },
-  { id: 'e3', type: 'Event', title: 'The silence referendum', summary: 'Citizens vote on whether the Archive must forget the war.', tone: 'dark', parent: 'p3' },
-  { id: 's1', type: 'Scene', title: 'A name at the threshold', summary: 'Who does the Archive recognize as its first visitor?', tone: 'light', parent: 'e2' },
-  { id: 's2', type: 'Scene', title: 'The curator refuses', summary: 'Why does the curator deny the emperor access?', tone: 'dark', parent: 'e2' },
-]
+import GameFlow from "./GameFlow.jsx";
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { createCard, createGame, deleteGame, getGame, listCards, listGames, updateCard } from "./api/games.js";
 
 const initialPlayers = [
   { id: 1, name: 'Quinn', kind: 'Human', prompt: 'Curious, grounded, interested in human consequences.' },
@@ -19,18 +8,88 @@ const initialPlayers = [
   { id: 3, name: 'Ivo', kind: 'AI', prompt: 'A bold myth-maker. Introduces strange but coherent reversals.' },
 ]
 
-const turnSteps = [
-  ['Declare focus', 'Name the thread that every contribution must address.'],
-  ['Lens creates', 'Create one or two nested pieces of history.'],
-  ['Table creates', 'Each other player creates one piece of history.'],
-  ['Lens finishes', 'The Lens creates one final piece.'],
-  ['Choose legacy', 'The player to the Lens’s right names a Legacy.'],
-  ['Explore legacy', 'That player creates an Event or dictated Scene.'],
-]
+function SavedGames({ onResume, disabled }) {
+  const [games, setGames] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [confirmId, setConfirmId] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
+  const [deleteError, setDeleteError] = useState("");
+  const [notice, setNotice] = useState("");
+  const deleting = useRef(false);
 
-function Icon({ children }) { return <span className="icon">{children}</span> }
+  async function removeHistory(game) {
+    if (deleting.current) return;
+    deleting.current = true;
+    setDeletingId(game.id);
+    setDeleteError("");
+    setNotice("");
+    try {
+      await deleteGame(game.id);
+      setGames(current => current.filter(saved => saved.id !== game.id));
+      setConfirmId(null);
+      setNotice(`Deleted “${game.title}”.`);
+    } catch (error) {
+      setDeleteError(error.message);
+    } finally {
+      deleting.current = false;
+      setDeletingId(null);
+    }
+  }
 
-function Setup({ players, setPlayers, onStart }) {
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError("");
+    listGames().then(games => {
+      if (active) setGames(games);
+    }).catch(error => {
+      if (active) setError(error.message);
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [attempt]);
+
+  return <section className="saved-games" aria-label="Saved histories" aria-busy={loading}>
+    <h2>Resume a history</h2>
+    <p className="save-note">Resume your saved setup, timeline cards, Focus, and turn progress.</p>
+    {notice && <p role="status">{notice}</p>}
+    {deleteError && <p className="setup-error" role="alert">Could not delete history: {deleteError}</p>}
+    {loading ? <p role="status">Loading saved histories…</p> : error ? <>
+      <p role="alert">{error}</p>
+      <button type="button" disabled={disabled} onClick={() => setAttempt(attempt + 1)}>Retry saved histories</button>
+    </> : games.length === 0 ? <p>No saved histories yet. Create your first one below.</p> :
+      <ul>{games.map(game => <li key={game.id}>
+        <div className="saved-game-row">
+        <button className="resume-history" type="button" disabled={disabled || deletingId !== null} onClick={() => onResume(game.id)}>
+          <strong>{game.title}</strong>
+          <span>{game.players.length} players · {game.status} · {new Date(game.updatedAt).toLocaleDateString()}</span>
+        </button>
+        <button className="delete-history" type="button" aria-label={`Delete ${game.title}`} disabled={disabled || deletingId !== null} onClick={() => {
+          setConfirmId(game.id); setDeleteError(""); setNotice("");
+        }}>Delete</button>
+        </div>
+        {confirmId === game.id && <div className="delete-confirmation" role="group" aria-label={`Confirm deletion of ${game.title}`}>
+          <p>Delete “{game.title}” and all its cards and players? This cannot be undone.</p>
+          <div className="delete-actions">
+            <button className="delete-history" type="button" disabled={disabled || deletingId !== null} onClick={() => removeHistory(game)}>{deletingId === game.id ? "Deleting…" : "Delete permanently"}</button>
+            <button type="button" disabled={disabled || deletingId !== null} onClick={() => { setConfirmId(null); setDeleteError(""); }}>Cancel</button>
+          </div>
+        </div>}
+      </li>)}</ul>}
+  </section>;
+}
+
+function updateGameUrl(id) {
+  const url = new URL(window.location.href);
+  if (id) url.searchParams.set("game", id);
+  else url.searchParams.delete("game");
+  window.history.replaceState(null, "", url);
+}
+
+function Setup({ players, setPlayers, title, setTitle, bigPicture, setBigPicture, onStart, isCreating, error, onResume }) {
   const update = (id, key, value) => setPlayers(players.map(p => p.id === id ? { ...p, [key]: value } : p))
   const addPlayer = () => setPlayers([...players, { id: Date.now(), name: `Player ${players.length + 1}`, kind: 'Human', prompt: '' }])
   return <main className="setup-shell">
@@ -72,25 +131,35 @@ function Setup({ players, setPlayers, onStart }) {
       <p className="lede">Configure your table, then let the game guide each Lens, card, and scene without deciding the history for you.</p>
       <div className="rule-strip"><span>NO GM</span><span>NON-LINEAR</span><span>2–5 PLAYERS</span></div>
     </section>
-    <section className="setup-panel">
+    <form className="setup-panel" onSubmit={onStart} aria-busy={isCreating}>
+      {error && <p className="setup-error" role="alert">{error}</p>}
+      <SavedGames onResume={onResume} disabled={isCreating} />
+      <fieldset className="setup-fields" disabled={isCreating}>
+      <div className="history-fields">
+        <label htmlFor="history-title">History title</label>
+        <input id="history-title" value={title} onChange={e => setTitle(e.target.value)} required maxLength={200} />
+        <label htmlFor="big-picture">Big picture</label>
+        <textarea id="big-picture" value={bigPicture} onChange={e => setBigPicture(e.target.value)} required placeholder="What is this history about?" />
+      </div>
       <div className="panel-heading"><div><small>NEW HISTORY</small><h2>Who is at the table?</h2></div><span className="count">{players.length}/5</span></div>
       <div className="players">
         {players.map((p, index) => <article className="player-row" key={p.id}>
           <span className="seat">{String(index + 1).padStart(2, '0')}</span>
           <div className="player-fields">
-            <input aria-label={`Player ${index + 1} name`} value={p.name} onChange={e => update(p.id, 'name', e.target.value)} />
+            <input required maxLength={100} aria-label={`Player ${index + 1} name`} value={p.name} onChange={e => update(p.id, 'name', e.target.value)} />
             <div className="kind-switch">
-              {['Human','AI'].map(k => <button className={p.kind === k ? 'active' : ''} onClick={() => update(p.id, 'kind', k)} key={k}>{k}</button>)}
+              {['Human','AI'].map(k => <button type="button" aria-pressed={p.kind === k} className={p.kind === k ? 'active' : ''} onClick={() => update(p.id, 'kind', k)} key={k}>{k}</button>)}
             </div>
-            {p.kind === 'AI' && <textarea aria-label={`${p.name} characteristics`} value={p.prompt} onChange={e => update(p.id, 'prompt', e.target.value)} placeholder="Voice, interests, boundaries, creative instincts…" />}
+            {p.kind === 'AI' && <textarea required aria-label={`${p.name} characteristics`} value={p.prompt} onChange={e => update(p.id, 'prompt', e.target.value)} placeholder="Voice, interests, boundaries, creative instincts…" />}
           </div>
-          {players.length > 2 && <button className="remove" aria-label={`Remove ${p.name}`} onClick={() => setPlayers(players.filter(x => x.id !== p.id))}>×</button>}
+          {players.length > 2 && <button type="button" className="remove" aria-label={`Remove ${p.name}`} onClick={() => setPlayers(players.filter(x => x.id !== p.id))}>×</button>}
         </article>)}
       </div>
-      {players.length < 5 && <button className="add-player" onClick={addPlayer}>+ Add a seat</button>}
-      <button className="primary" onClick={onStart}>Begin history <span>→</span></button>
+      {players.length < 5 && <button type="button" className="add-player" onClick={addPlayer}>+ Add a seat</button>}
+      <button type="submit" className="primary">{isCreating ? "Creating history…" : "Begin history"} <span aria-hidden="true">→</span></button>
+      </fieldset>
       <p className="privacy">AI seats are profiles only in this prototype. Model and RAG connections come next.</p>
-    </section>
+    </form>
   </main>
 }
 
@@ -100,108 +169,293 @@ function CardTile({ card, selected, onClick }) {
   </button>
 }
 
-function Game({ players, onExit }) {
-  const [cards, setCards] = useState(seedCards)
-  const [selectedId, setSelectedId] = useState('e2')
-  const [step, setStep] = useState(1)
+function cardContent(card) {
+  return { title: card.title, summary: card.summary, body: card.body, notes: card.notes, tone: card.tone };
+}
+
+function CardEditor({ card, gameId, onSaved, onDirty, onBusy, blocked }) {
+  const [draft, setDraft] = useState(() => cardContent(card));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const savingRef = useRef(false);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(cardContent(card));
+
+  function change(field, value) {
+    const next = { ...draft, [field]: value };
+    setDraft(next);
+    setNotice("");
+    onDirty(JSON.stringify(next) !== JSON.stringify(cardContent(card)));
+  }
+
+  async function save(event) {
+    event.preventDefault();
+    if (savingRef.current || !dirty) return;
+    if (!draft.title.trim()) { setError("Enter a card title."); return; }
+    savingRef.current = true;
+    setSaving(true);
+    onBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const saved = await updateCard(gameId, card.id, { ...draft, title: draft.title.trim() });
+      onSaved(saved);
+      setDraft(cardContent(saved));
+      onDirty(false);
+      setNotice("Card saved.");
+    } catch (error) {
+      setError(error.message);
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+      onBusy(false);
+    }
+  }
+
+  return <form className="card-editor" onSubmit={save}>
+    <fieldset disabled={saving || blocked}>
+      <label>Card title<input required maxLength={200} value={draft.title} onChange={e => change('title', e.target.value)} /></label>
+      <label>Summary<textarea value={draft.summary} onChange={e => change('summary', e.target.value)} /></label>
+      <label>Tone<select value={draft.tone} onChange={e => change('tone', e.target.value)}><option value="light">Light</option><option value="dark">Dark</option></select></label>
+      <label>Card details<textarea value={draft.body} onChange={e => change('body', e.target.value)} /></label>
+      <label>Thread notes<textarea value={draft.notes} onChange={e => change('notes', e.target.value)} /></label>
+      <div className="card-editor-actions">
+        <button type="submit" disabled={!dirty}>{saving ? "Saving…" : "Save card"}</button>
+        <button type="button" disabled={!dirty} onClick={() => {
+          setDraft(cardContent(card)); onDirty(false); setError(""); setNotice("");
+        }}>Discard edits</button>
+      </div>
+    </fieldset>
+    <p role="status">{notice || (dirty ? "Unsaved changes" : "")}</p>
+    {error && <p className="card-error" role="alert">{error}</p>}
+  </form>;
+}
+
+function displayCard(card, gameId) {
+  return { ...card, parent: card.parentId || gameId };
+}
+
+function Game({ game, onExit }) {
+  const players = game.players
+  const [cards, setCards] = useState(() => [{
+    id: game.id, type: 'History', title: game.title,
+    summary: game.bigPicture, tone: 'light', parent: null,
+  }])
+  const [selectedId, setSelectedId] = useState(game.id)
+  const [loadingCards, setLoadingCards] = useState(true)
+  const [loadAttempt, setLoadAttempt] = useState(0)
+  const [loadError, setLoadError] = useState("")
+  const [cardError, setCardError] = useState("")
+  const [pending, setPending] = useState(false)
+  const [dirty, setDirty] = useState(false)
+  const creatingCard = useRef(false)
+  const [flow, setFlow] = useState(null)
+  const [flowBusy, setFlowBusy] = useState(true)
+  const [flowDirty, setFlowDirty] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    setLoadingCards(true)
+    setLoadError("")
+    listCards(game.id).then(saved => {
+      if (active) setCards(current => [current[0], ...saved.map(card => displayCard(card, game.id))])
+    }).catch(error => {
+      if (active) setLoadError(error.message)
+    }).finally(() => { if (active) setLoadingCards(false) })
+    return () => { active = false }
+  }, [game.id, loadAttempt])
+
+  function selectCard(id) {
+    if (pending) return
+    if (dirty && id !== selectedId) {
+      setCardError("Save or discard your card edits before selecting another card.")
+      return
+    }
+    setCardError("")
+    setSelectedId(id)
+  }
+
+  function leaveGame() {
+    if (pending || flowBusy) return
+    if (dirty || flowDirty) { setCardError("Save or discard your card and flow edits before returning to setup."); return }
+    onExit()
+  }
+
+  useEffect(() => {
+    if (!dirty && !flowDirty) return
+    const warn = event => { event.preventDefault(); event.returnValue = "" }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty, flowDirty])
   const [railOpen, setRailOpen] = useState(true)
   const selected = cards.find(c => c.id === selectedId) || cards[0]
   const parent = cards.find(c => c.id === selected.parent)
   const children = cards.filter(c => c.parent === selected.id)
   const periods = cards.filter(c => c.type === 'Period')
-  const activePlayer = players[0]
+  const activePlayer = players.find(p => p.seat === flow?.state.activeSeat)
   const breadcrumb = useMemo(() => {
     const out=[]; let current=selected
     while(current){ out.unshift(current); current=cards.find(c=>c.id===current.parent) }
     return out
   }, [selected, cards])
 
-  const addChild = () => {
+  const addChild = async () => {
+    if (creatingCard.current || pending || flowBusy || loadingCards || loadError || selected.type === 'Scene') return
+    if (dirty) { setCardError("Save or discard your card edits before adding a child."); return }
     const nextType = selected.type === 'History' ? 'Period' : selected.type === 'Period' ? 'Event' : 'Scene'
-    if (selected.type === 'Scene') return
-    const item={ id:`c${Date.now()}`, type:nextType, title:`Untitled ${nextType}`, summary:'A new piece of history, ready to be described.', tone:'light', parent:selected.id }
-    setCards([...cards,item]); setSelectedId(item.id)
+    creatingCard.current = true
+    setPending(true)
+    setCardError("")
+    try {
+      const saved = await createCard(game.id, {
+        type: nextType, parentId: selected.type === 'History' ? null : selected.id,
+        title: `Untitled ${nextType}`, summary: '', body: '', notes: '', tone: 'light',
+      })
+      const item = displayCard(saved, game.id)
+      setCards(current => [...current, item])
+      setSelectedId(item.id)
+    } catch (error) {
+      setCardError(error.message)
+    } finally {
+      creatingCard.current = false
+      setPending(false)
+    }
   }
 
   return <main className="game-shell">
     <header className="topbar">
-      <button className="logo-button" onClick={onExit}><span className="brand-mark">M</span></button>
+      <button className="logo-button" aria-label="Back to setup" disabled={pending || flowBusy} onClick={leaveGame}><span className="brand-mark">M</span></button>
       <div className="history-title"><small>HISTORY</small><strong>{cards[0].title}</strong></div>
-      <div className="focus-pill"><small>CURRENT FOCUS</small><span>The price of a perfect memory</span></div>
-      <div className="avatars">{players.map((p,i)=><span className={i===0?'current':''} title={`${p.name} · ${p.kind}`} key={p.id}>{p.name.slice(0,1)}</span>)}</div>
+      <div className="focus-pill"><small>CURRENT FOCUS</small><span>{flow?.state.focus || "Not yet chosen"}</span></div>
+      <div className="avatars">{players.map((p,i)=><span className={p.id===activePlayer?.id?'current':''} title={`${p.name} · ${p.controller}`} key={p.id}>{p.name.slice(0,1)}</span>)}</div>
       <button className="quiet">•••</button>
     </header>
 
     <aside className={`turn-rail ${railOpen?'':'closed'}`}>
       <button className="rail-toggle" onClick={()=>setRailOpen(!railOpen)}>{railOpen?'‹':'›'}</button>
-      <div className="turn-owner"><small>ROUND 01 · LENS</small><div><span>{activePlayer.name.slice(0,1)}</span><strong>{activePlayer.name}</strong></div></div>
-      <div className="steps">{turnSteps.map((s,i)=><button key={s[0]} onClick={()=>setStep(i)} className={i===step?'active':i<step?'done':''}><span>{i<step?'✓':i+1}</span><div><strong>{s[0]}</strong><p>{s[1]}</p></div></button>)}</div>
-      <div className="prompt-box"><small>YOUR TURN</small><strong>{turnSteps[step][0]}</strong><p>{turnSteps[step][1]}</p><button onClick={()=>setStep(Math.min(step+1,turnSteps.length-1))}>Mark complete →</button></div>
+      <GameFlow game={game} cards={cards.filter(card => card.type !== 'History')}
+        blocked={pending || dirty || loadingCards || Boolean(loadError)} onState={setFlow} onBusy={setFlowBusy} onDirty={setFlowDirty} />
     </aside>
 
     <section className="workspace">
-      <nav className="breadcrumbs">{breadcrumb.map((c,i)=><span key={c.id}>{i>0 && ' / '}<button onClick={()=>setSelectedId(c.id)}>{c.title}</button></span>)}</nav>
+      {loadingCards && <p role="status">Loading history cards…</p>}
+      {loadError && <div className="card-error" role="alert"><p>{loadError}</p><button onClick={() => setLoadAttempt(loadAttempt + 1)}>Retry loading cards</button></div>}
+      {cardError && <p className="card-error" role="alert">{cardError}</p>}
+      {pending && <p role="status">Saving history…</p>}
+      <nav className="breadcrumbs">{breadcrumb.map((c,i)=><span key={c.id}>{i>0 && ' / '}<button onClick={()=>selectCard(c.id)}>{c.title}</button></span>)}</nav>
+      {!loadingCards && !loadError && periods.length === 0 && <section className="empty-history">
+        <h1>{game.title}</h1><p>{game.bigPicture}</p>
+        <p>Your history is ready. Add a Period to begin building the timeline.</p>
+        <button disabled={pending || flowBusy || loadingCards || Boolean(loadError)} onClick={addChild}>+ Add Period</button>
+      </section>}
       <div className="timeline">
         {periods.map(period => <section className={`period-column ${period.tone}`} key={period.id}>
-          <button className="period-head" onClick={()=>setSelectedId(period.id)}><small>{period.type}</small><strong>{period.title}</strong></button>
-          <div className="event-stack">{cards.filter(c=>c.parent===period.id).map(event=><CardTile card={event} selected={selectedId===event.id} onClick={()=>setSelectedId(event.id)} key={event.id}/>)}</div>
+          <button className="period-head" onClick={()=>selectCard(period.id)}><small>{period.type}</small><strong>{period.title}</strong></button>
+          <div className="event-stack">{cards.filter(c=>c.parent===period.id).map(event=><CardTile card={event} selected={selectedId===event.id} onClick={()=>selectCard(event.id)} key={event.id}/>)}</div>
         </section>)}
       </div>
     </section>
 
     <aside className="inspector">
       <div className="inspector-top"><span className={`tone-dot ${selected.tone}`}></span><span>{selected.type}</span><button>×</button></div>
-      <h2>{selected.title}</h2><p className="summary">{selected.summary}</p>
-      <div className="tone-choice"><button className={selected.tone==='light'?'active':''}>☀ Light</button><button className={selected.tone==='dark'?'active':''}>● Dark</button></div>
-      {parent && <section className="relation"><small>PARENT</small><button onClick={()=>setSelectedId(parent.id)}><span>{parent.type}</span><strong>{parent.title}</strong><b>↑</b></button></section>}
-      <section className="relation"><div className="relation-label"><small>CHILDREN</small><span>{children.length}</span></div>{children.map(c=><button onClick={()=>setSelectedId(c.id)} key={c.id}><span>{c.type}</span><strong>{c.title}</strong><b>→</b></button>)}{selected.type!=='Scene'&&<button className="add-child" onClick={addChild}>+ Add {selected.type==='History'?'Period':selected.type==='Period'?'Event':'Scene'}</button>}</section>
-      <section className="notes"><small>THREAD NOTES</small><textarea defaultValue="The Archive recognizes people by what they are willing to forget." /></section>
+      {selected.type === 'History' ? <><h2>{selected.title}</h2><p className="summary">{selected.summary}</p></> :
+        <CardEditor key={selected.id} card={selected} gameId={game.id}
+          onDirty={value => { setDirty(value); setCardError("") }} onBusy={setPending} blocked={flowBusy}
+          onSaved={saved => setCards(current => current.map(card => card.id === saved.id ? displayCard(saved, game.id) : card))} />}
+      {parent && <section className="relation"><small>PARENT</small><button onClick={()=>selectCard(parent.id)}><span>{parent.type}</span><strong>{parent.title}</strong><b>↑</b></button></section>}
+      <section className="relation"><div className="relation-label"><small>CHILDREN</small><span>{children.length}</span></div>{children.map(c=><button onClick={()=>selectCard(c.id)} key={c.id}><span>{c.type}</span><strong>{c.title}</strong><b>→</b></button>)}{selected.type!=='Scene'&&<button className="add-child" disabled={pending || flowBusy || loadingCards || Boolean(loadError)} onClick={addChild}>+ Add {selected.type==='History'?'Period':selected.type==='Period'?'Event':'Scene'}</button>}</section>
     </aside>
   </main>
 }
 
 export default function App() {
-  const [screen, setScreen] = useState("setup");
   const [players, setPlayers] = useState(initialPlayers);
+  const [title, setTitle] = useState("");
+  const [bigPicture, setBigPicture] = useState("");
+  const [game, setGame] = useState(null);
+  const [gameId, setGameId] = useState(() => new URLSearchParams(window.location.search).get("game"));
+  const [isResuming, setIsResuming] = useState(() => Boolean(new URLSearchParams(window.location.search).get("game")));
 
-  async function testCreateGame() {
+  useEffect(() => {
+    if (!gameId || game?.id === gameId) {
+      setIsResuming(false);
+      return;
+    }
+    let active = true;
+    setIsResuming(true);
+    setError("");
+    getGame(gameId).then(saved => {
+      if (active) setGame(saved);
+    }).catch(error => {
+      if (active) {
+        setError(`Could not resume this history: ${error.message}`);
+        setGameId(null);
+        updateGameUrl(null);
+      }
+    }).finally(() => {
+      if (active) setIsResuming(false);
+    });
+    return () => { active = false; };
+  }, [gameId]);
+
+  function resumeGame(id) {
+    setIsResuming(true);
+    updateGameUrl(id);
+    setGameId(id);
+  }
+
+  function exitGame() {
+    setGame(null);
+    setGameId(null);
+    setIsResuming(false);
+    updateGameUrl(null);
+  }
+  const [isCreating, setIsCreating] = useState(false);
+  const [error, setError] = useState("");
+  const creating = useRef(false);
+
+  async function startGame(event) {
+    event.preventDefault();
+    if (creating.current) return;
+    setError("");
+    const input = {
+      title: title.trim(), bigPicture: bigPicture.trim(),
+      players: players.map(player => ({
+        name: player.name.trim(), controller: player.kind.toLowerCase(),
+        personaPrompt: player.kind === "AI" ? player.prompt.trim() : null,
+      })),
+    };
+    if (!input.title || !input.bigPicture || input.players.some(player =>
+      !player.name || (player.controller === "ai" && !player.personaPrompt)
+    )) {
+      setError("Enter a title, a big picture, a name for every player, and a persona for each AI seat.");
+      return;
+    }
+    creating.current = true;
+    setIsCreating(true);
     try {
-      const game = await createGame({
-        title: "The empire learns to remember",
-        bigPicture: "A civilization discovers that memory can be mined.",
-        players: [
-          {
-            name: "Quinn",
-            controller: "human",
-            personaPrompt: null,
-          },
-          {
-            name: "Mara",
-            controller: "ai",
-            personaPrompt: "A tragic historian.",
-          },
-        ],
-      });
-
-      console.log("Created game:", game);
-
-      // Navigate only after creation succeeds.
-      setScreen("game");
+      const saved = await createGame(input);
+      setGame(saved);
+      updateGameUrl(saved.id);
+      setGameId(saved.id);
     } catch (error) {
-      console.error("Creation failed:", error);
+      setError(error.message || "The game could not be created. Please try again.");
+    } finally {
+      creating.current = false;
+      setIsCreating(false);
     }
   }
 
-  return screen === "setup" ? (
-    <Setup
-      players={players}
-      setPlayers={setPlayers}
-      onStart={testCreateGame}
-    />
+  if (isResuming) return <main className="resume-loading">
+    <p role="status">Opening saved history…</p>
+    <button onClick={exitGame}>Back to setup</button>
+  </main>;
+
+  return game ? (
+    <Game key={game.id} game={game} onExit={exitGame} />
   ) : (
-    <Game
-      players={players}
-      onExit={() => setScreen("setup")}
-    />
+    <Setup players={players} setPlayers={setPlayers}
+      title={title} setTitle={setTitle} bigPicture={bigPicture} setBigPicture={setBigPicture}
+      onStart={startGame} isCreating={isCreating} error={error} onResume={resumeGame} />
   );
 }

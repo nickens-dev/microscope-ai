@@ -1,0 +1,18 @@
+$kind: http-request
+name: flow_stale_revision
+url: "{{base_url}}/api/games/{{game_id}}/flow/actions"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "action": "set_focus",
+      "expectedRevision": 1,
+      "text": "Stale request"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Stale flow revision is rejected", () => pm.response.to.have.status(409));
+order: 7911

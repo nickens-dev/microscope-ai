@@ -1,0 +1,14 @@
+$kind: http-request
+name: flow_initial
+url: "{{base_url}}/api/games/{{game_id}}/flow"
+method: GET
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Existing history has setup flow", () => {
+        pm.response.to.have.status(200);const flow=pm.response.json();
+        pm.expect(flow.state.step).to.eql("setup");pm.expect(flow.revision).to.eql(0);
+        pm.environment.set("flow_revision",flow.revision);
+      });
+order: 7901

@@ -1,0 +1,24 @@
+$kind: http-request
+name: flow_focus
+url: "{{base_url}}/api/games/{{game_id}}/flow/actions"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "action": "set_focus",
+      "expectedRevision": {{flow_revision}},
+      "text": "The price of discovery"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("flow_focus", () => {
+        pm.response.to.have.status(200);
+        const flow=pm.response.json();
+        pm.expect(flow.state.step).to.eql("lens_creates");
+
+        pm.environment.set("flow_revision",flow.revision);
+      });
+order: 7909

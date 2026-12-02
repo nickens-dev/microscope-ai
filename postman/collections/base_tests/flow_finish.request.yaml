@@ -1,0 +1,23 @@
+$kind: http-request
+name: flow_finish
+url: "{{base_url}}/api/games/{{game_id}}/flow/actions"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "action": "finish",
+      "expectedRevision": {{flow_revision}}
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("flow_finish", () => {
+        pm.response.to.have.status(200);
+        const flow=pm.response.json();
+        pm.expect(flow.state.step).to.eql("complete");
+
+        pm.environment.set("flow_revision",flow.revision);
+      });
+order: 7939

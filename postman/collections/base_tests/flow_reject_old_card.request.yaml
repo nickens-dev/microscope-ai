@@ -1,0 +1,20 @@
+$kind: http-request
+name: flow_reject_old_card
+url: "{{base_url}}/api/games/{{game_id}}/flow/actions"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "action": "advance",
+      "expectedRevision": {{flow_revision}},
+      "cardIds": [
+        "{{period_id}}"
+      ]
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Contributions must be created during this turn", () => pm.response.to.have.status(422));
+order: 7913

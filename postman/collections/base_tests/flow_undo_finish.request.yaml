@@ -1,0 +1,23 @@
+$kind: http-request
+name: flow_undo_finish
+url: "{{base_url}}/api/games/{{game_id}}/flow/actions"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "action": "undo",
+      "expectedRevision": {{flow_revision}}
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("flow_undo_finish", () => {
+        pm.response.to.have.status(200);
+        const flow=pm.response.json();
+        pm.expect(flow.state.step).to.eql("declare_focus");
+
+        pm.environment.set("flow_revision",flow.revision);
+      });
+order: 7941

@@ -1,0 +1,25 @@
+$kind: http-request
+name: flow_start
+url: "{{base_url}}/api/games/{{game_id}}/flow/actions"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "action": "start",
+      "expectedRevision": {{flow_revision}},
+      "paletteYes": "Ancient machines",
+      "paletteNo": "Time travel"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("flow_start", () => {
+        pm.response.to.have.status(200);
+        const flow=pm.response.json();
+        pm.expect(flow.state.step).to.eql("declare_focus");
+
+        pm.environment.set("flow_revision",flow.revision);
+      });
+order: 7907

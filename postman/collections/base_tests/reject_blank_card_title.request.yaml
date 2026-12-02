@@ -1,0 +1,16 @@
+$kind: http-request
+name: reject_blank_card_title
+url: "{{base_url}}/api/games/{{game_id}}/cards/{{scene_id}}"
+method: PUT
+body:
+  type: json
+  content: |-
+    {
+      "title": "   "
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Blank title is rejected", () => pm.response.to.have.status(422));
+order: 7900

@@ -1,0 +1,18 @@
+$kind: http-request
+name: reject_child_of_scene
+url: "{{base_url}}/api/games/{{game_id}}/cards"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "type": "Scene",
+      "parentId": "{{scene_id}}",
+      "title": "Invalid nested scene"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Scene is a leaf", () => pm.response.to.have.status(422));
+order: 7800

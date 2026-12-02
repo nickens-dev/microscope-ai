@@ -1,0 +1,13 @@
+$kind: http-request
+name: list_after_delete
+url: "{{base_url}}/api/games"
+method: GET
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Deleted game is absent from saved histories", () => {
+        pm.response.to.have.status(200);
+        pm.expect(pm.response.json().some(game => game.id === pm.environment.get("game_id"))).to.eql(false);
+      });
+order: 10000

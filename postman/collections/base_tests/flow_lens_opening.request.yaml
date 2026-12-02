@@ -1,0 +1,26 @@
+$kind: http-request
+name: flow_lens_opening
+url: "{{base_url}}/api/games/{{game_id}}/flow/actions"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "action": "advance",
+      "expectedRevision": {{flow_revision}},
+      "cardIds": [
+        "{{flow_lens_period_id}}"
+      ]
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("flow_lens_opening", () => {
+        pm.response.to.have.status(200);
+        const flow=pm.response.json();
+        pm.expect(flow.state.step).to.eql("table_creates");
+        pm.expect(flow.state.activeSeat).to.eql(2);
+        pm.environment.set("flow_revision",flow.revision);
+      });
+order: 7917

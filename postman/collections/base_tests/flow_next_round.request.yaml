@@ -1,0 +1,26 @@
+$kind: http-request
+name: flow_next_round
+url: "{{base_url}}/api/games/{{game_id}}/flow/actions"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "action": "advance",
+      "expectedRevision": {{flow_revision}},
+      "cardIds": [
+        "{{flow_legacy_event_id}}"
+      ]
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("flow_next_round", () => {
+        pm.response.to.have.status(200);
+        const flow=pm.response.json();
+        pm.expect(flow.state.step).to.eql("declare_focus");
+        pm.expect(flow.state.roundNumber).to.eql(2); pm.expect(flow.state.lensSeat).to.eql(2);
+        pm.environment.set("flow_revision",flow.revision);
+      });
+order: 7931

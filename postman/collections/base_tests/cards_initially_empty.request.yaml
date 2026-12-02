@@ -1,0 +1,10 @@
+$kind: http-request
+name: cards_initially_empty
+url: "{{base_url}}/api/games/{{game_id}}/cards"
+method: GET
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("New history has no cards", () => { pm.response.to.have.status(200); pm.expect(pm.response.json()).to.eql([]); });
+order: 7100

@@ -1,0 +1,13 @@
+$kind: http-request
+name: delete_game_not_found
+url: "{{base_url}}/api/games/{{game_id}}"
+method: DELETE
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Deleting a missing game returns 404", () => {
+        pm.response.to.have.status(404);
+        pm.expect(pm.response.json().detail).to.eql("Game not found");
+      });
+order: 11000

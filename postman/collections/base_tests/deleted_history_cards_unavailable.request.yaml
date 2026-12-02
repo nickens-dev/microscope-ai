@@ -1,0 +1,10 @@
+$kind: http-request
+name: deleted_history_cards_unavailable
+url: "{{base_url}}/api/games/{{game_id}}/cards"
+method: GET
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Deleted history cards cannot be loaded", () => pm.response.to.have.status(404));
+order: 9500

@@ -1,0 +1,21 @@
+$kind: http-request
+name: flow_lens_period
+url: "{{base_url}}/api/games/{{game_id}}/cards"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "type": "Period",
+      "parentId": null,
+      "title": "flow_lens_period"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Saved flow contribution card", () => {
+        pm.response.to.have.status(201);
+        pm.environment.set("flow_lens_period_id",pm.response.json().id);
+      });
+order: 7915

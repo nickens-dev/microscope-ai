@@ -1,0 +1,26 @@
+$kind: http-request
+name: flow_table_turn
+url: "{{base_url}}/api/games/{{game_id}}/flow/actions"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "action": "advance",
+      "expectedRevision": {{flow_revision}},
+      "cardIds": [
+        "{{flow_table_event_id}}"
+      ]
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("flow_table_turn", () => {
+        pm.response.to.have.status(200);
+        const flow=pm.response.json();
+        pm.expect(flow.state.step).to.eql("lens_finishes");
+        pm.expect(flow.state.activeSeat).to.eql(1);
+        pm.environment.set("flow_revision",flow.revision);
+      });
+order: 7921
