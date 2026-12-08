@@ -1,0 +1,26 @@
+$kind: http-request
+name: round_two_designate
+url: "{{base_url}}/api/games/{{game_id}}/flow/actions"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "action": "set_legacy",
+      "expectedRevision": {{flow_revision}},
+      "text": "The final archive",
+      "sourceCardIds": [
+        "{{round_two_close_event_id}}"
+      ]
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("round_two_designate", () => {
+        pm.response.to.have.status(200);
+        const result=pm.response.json();
+        pm.environment.set("flow_revision",result.revision);
+        pm.environment.set("second_legacy_id",result.state.designatedLegacyId);
+      });
+order: 7950

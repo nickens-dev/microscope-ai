@@ -1,0 +1,24 @@
+$kind: http-request
+name: round_three_open
+url: "{{base_url}}/api/games/{{game_id}}/flow/actions"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "action": "advance",
+      "expectedRevision": {{flow_revision}},
+      "cardIds": [
+        "{{round_three_open_id}}"
+      ]
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("round_three_open", () => {
+        pm.response.to.have.status(200);
+        const result=pm.response.json();
+        pm.environment.set("flow_revision",result.revision);
+      });
+order: 7956

@@ -1,0 +1,22 @@
+$kind: http-request
+name: round_three_finish_chain
+url: "{{base_url}}/api/games/{{game_id}}/flow/actions"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "action": "finish_replacement",
+      "expectedRevision": {{flow_revision}}
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("round_three_finish_chain", () => {
+        pm.response.to.have.status(200);
+        const result=pm.response.json();
+        pm.environment.set("flow_revision",result.revision);
+        pm.expect(result.state.legacyRecords.filter(x=>x.status==="active").length).to.eql(2);
+      });
+order: 7964

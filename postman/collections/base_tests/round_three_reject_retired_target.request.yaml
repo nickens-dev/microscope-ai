@@ -1,0 +1,21 @@
+$kind: http-request
+name: round_three_reject_retired_target
+url: "{{base_url}}/api/games/{{game_id}}/flow/actions"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "action": "select_legacy",
+      "expectedRevision": {{flow_revision}},
+      "legacyId": "{{second_legacy_id}}"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("round_three_reject_retired_target", () => {
+        pm.response.to.have.status(422);
+        const result=pm.response.json();
+      });
+order: 7965

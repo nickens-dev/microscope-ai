@@ -1,0 +1,22 @@
+$kind: http-request
+name: round_two_exploration_card
+url: "{{base_url}}/api/games/{{game_id}}/cards"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "type": "Event",
+      "parentId": "{{period_id}}",
+      "title": "The ancient machines are studied"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("round_two_exploration_card", () => {
+        pm.response.to.have.status(201);
+        const result=pm.response.json();
+        pm.environment.set("round_two_exploration_id",result.id);
+      });
+order: 7952

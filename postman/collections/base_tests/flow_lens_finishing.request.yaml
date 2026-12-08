@@ -9,6 +9,7 @@ body:
       "action": "advance",
       "expectedRevision": {{flow_revision}},
       "cardIds": [
+        "{{flow_closing_event_id}}",
         "{{flow_lens_scene_id}}"
       ]
     }
@@ -18,9 +19,8 @@ scripts:
     code: |-
       pm.test("flow_lens_finishing", () => {
         pm.response.to.have.status(200);
-        const flow=pm.response.json();
-        pm.expect(flow.state.step).to.eql("choose_legacy");
-        pm.expect(flow.state.activeSeat).to.eql(2);
-        pm.environment.set("flow_revision",flow.revision);
+        const result=pm.response.json();
+        pm.environment.set("flow_revision",result.revision);
+        pm.expect(result.state.step).to.eql("choose_legacy"); pm.expect(result.state.activeSeat).to.eql(2);
       });
 order: 7925

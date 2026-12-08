@@ -41,7 +41,7 @@ The agent proposes a typed action. The engine validates structural permissions, 
 ## Next slices
 
 1. Delivered: chronological insertion and explicit bookend bounds; structured Palette passes, per-seat First Pass, and first-Lens selection.
-2. Rule-aligned Lens closing allowance and owned Legacy lifecycle with a separate exploration target.
+2. Delivered: both Lens closing pairs and owned Legacy retention/replacement/preservation with a separate active exploration target. Dictated-only Scene exploration awaits Scene mode/completion.
 3. Dictated Scene completion, then played Scene setup, character authority, and Push.
 4. Contribution provenance, correction/undo scope, and session pause/resume.
 5. Provider-neutral agent execution and retrieval inspection with per-seat autonomy settings.

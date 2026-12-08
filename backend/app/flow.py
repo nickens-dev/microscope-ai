@@ -1,12 +1,12 @@
 """Persisted, server-validated Lens-round transitions."""
-from uuid import UUID
+from uuid import UUID, uuid4
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 from app.database import get_database_session
 from app.models import CardModel, FlowModel, FlowActionModel, GameModel, utc_now
-from app.schemas import FlowCommand, FlowResponse, FlowState, FlowActionResponse, PaletteEntry
+from app.schemas import FlowCommand, FlowResponse, FlowState, FlowActionResponse, PaletteEntry, LegacyRecord, LegacyChange
 
 router = APIRouter(prefix="/api/games/{game_id}/flow", tags=["Game flow"])
 CONTRIBUTION_STEPS = {"lens_creates", "table_creates", "lens_finishes", "explore_legacy"}
@@ -28,10 +28,25 @@ def undo_target(actions):
     return next((action for action in reversed(actions) if action.kind != "undo" and action.revision not in undone), None)
 
 
+def load_state(raw, actions):
+    state = FlowState.model_validate(raw)
+    if "roundCardIds" not in raw:
+        # Resume an older in-progress Focus from its accepted contributions.
+        undone = {a.payload["targetRevision"] for a in actions if a.kind == "undo"}
+        state.roundCardIds = list(dict.fromkeys(
+            id for a in actions if a.kind == "advance" and a.revision not in undone
+            and a.before["roundNumber"] == state.roundNumber
+            and a.before["step"] in {"lens_creates", "table_creates", "lens_finishes"}
+            for id in a.payload.get("cardIds", [])
+        ))
+    state.legacies = [item.subject for item in state.legacyRecords if item.status == "active"]
+    return state
+
+
 def response_for(game_id, session):
     flow = session.get(FlowModel, str(game_id))
     actions = actions_for(game_id, session)
-    state = FlowState.model_validate(flow.state) if flow else FlowState()
+    state = load_state(flow.state, actions) if flow else FlowState()
     return FlowResponse(revision=flow.revision if flow else 0, state=state, canUndo=undo_target(actions) is not None,
         recentActions=[FlowActionResponse(revision=a.revision, kind=a.kind, payload=a.payload,
             roundNumber=a.before["roundNumber"], activeSeat=a.before["activeSeat"], createdAt=a.created_at) for a in actions[-20:]])
@@ -53,7 +68,8 @@ def apply_flow_action(game_id: UUID, command: FlowCommand, session: Session = De
     if flow.revision != command.expectedRevision:
         session.rollback()
         raise HTTPException(409, "Game flow changed. Reload the flow before trying again.")
-    before = FlowState.model_validate(flow.state)
+    actions = actions_for(game_id, session)
+    before = load_state(flow.state, actions)
     state = before.model_copy(deep=True)
     cards = list(session.scalars(select(CardModel).where(CardModel.game_id == str(game_id))))
     card_map = {card.id: card for card in cards}
@@ -71,11 +87,26 @@ def apply_flow_action(game_id: UUID, command: FlowCommand, session: Session = De
         if step in CONTRIBUTION_STEPS:
             state.existingCardIds = list(card_map)
 
+    def owned_legacy(seat):
+        return next((item for item in state.legacyRecords if item.status == "active" and item.ownerSeat == seat), None)
+
+    def retire(item):
+        state.pendingLegacyId = item.id
+        state.pendingLegacyOwnerSeat = item.ownerSeat
+        item.history.append(LegacyChange(kind="replaced", roundNumber=state.roundNumber, fromSeat=item.ownerSeat))
+        item.ownerSeat = None
+        item.status = "retired"
+
+    def select_exploration():
+        state.pendingLegacyId = None
+        state.pendingLegacyOwnerSeat = None
+        enter("select_legacy", state.activeSeat)
+
     if command.action == "undo":
-        target = undo_target(actions_for(game_id, session))
+        target = undo_target(actions)
         if target is None:
             reject("There is no flow action to undo.")
-        state = FlowState.model_validate(target.before)
+        state = load_state(target.before, [a for a in actions if a.revision < target.revision])
         payload = {"targetRevision": target.revision}
     elif command.action == "set_bookends" and (state.step == "setup" and state.setupPhase == "bookends" or not state.startingPeriodId and state.step != "setup"):
         ids = payload["cardIds"]
@@ -139,28 +170,92 @@ def apply_flow_action(game_id: UUID, command: FlowCommand, session: Session = De
         if not payload["text"]:
             reject("Enter a Focus for this round.")
         state.focus = payload["text"]
+        state.roundCardIds = []
+        state.designatedLegacyId = None
+        state.explorationLegacyId = None
         enter("lens_creates", state.lensSeat)
     elif command.action == "set_legacy" and state.step == "choose_legacy":
         if not payload["text"]:
-            reject("Choose a Legacy before continuing.")
-        state.legacy = payload["text"]
-        if state.legacy not in state.legacies:
-            state.legacies.append(state.legacy)
+            reject("Name a specific subject from the completed Focus.")
+        sources = [str(id) for id in command.sourceCardIds]
+        if not sources or len(set(sources)) != len(sources) or any(id not in card_map or id not in state.roundCardIds for id in sources):
+            reject("Cite accepted contribution cards from this Focus as the Legacy's source appearances.")
+        if any(item.status == "active" and item.subject.casefold() == payload["text"].casefold() for item in state.legacyRecords):
+            reject("That subject is already an active Legacy. Keep your own Legacy or choose a different subject.")
+        previous = owned_legacy(state.activeSeat)
+        if previous:
+            retire(previous)
+        legacy = LegacyRecord(id=str(uuid4()), subject=payload["text"], ownerSeat=state.activeSeat,
+            sourceCardIds=sources, sourceRound=state.roundNumber,
+            history=[LegacyChange(kind="designated", roundNumber=state.roundNumber, toSeat=state.activeSeat)])
+        state.legacyRecords.append(legacy)
+        state.designatedLegacyId = legacy.id
+        payload.update(legacyId=legacy.id, sourceCardIds=sources, seat=state.activeSeat)
+        enter("preserve_legacy" if previous else "select_legacy", state.activeSeat)
+    elif command.action == "keep_legacy" and state.step == "choose_legacy":
+        legacy = owned_legacy(state.activeSeat)
+        if legacy is None:
+            reject("This player does not own an active Legacy to keep.")
+        legacy.history.append(LegacyChange(kind="retained", roundNumber=state.roundNumber, fromSeat=state.activeSeat, toSeat=state.activeSeat))
+        state.designatedLegacyId = legacy.id
+        payload.update(legacyId=legacy.id, text=legacy.subject, seat=state.activeSeat)
+        select_exploration()
+    elif command.action == "preserve_legacy" and state.step == "preserve_legacy":
+        legacy = next((item for item in state.legacyRecords if item.id == str(command.legacyId) and item.id == state.pendingLegacyId and item.status == "retired"), None)
+        seat = command.seat
+        if legacy is None or seat is None or seat > players or seat == state.pendingLegacyOwnerSeat:
+            reject("Another player may preserve the pending discarded Legacy by replacing their own.")
+        previous = owned_legacy(seat)
+        from_seat = state.pendingLegacyOwnerSeat
+        state.pendingLegacyId = None
+        state.pendingLegacyOwnerSeat = None
+        if previous:
+            retire(previous)
+        legacy.status, legacy.ownerSeat = "active", seat
+        legacy.history.append(LegacyChange(kind="preserved", roundNumber=state.roundNumber, fromSeat=from_seat, toSeat=seat))
+        payload.update(legacyId=legacy.id, seat=seat, text=legacy.subject)
+        if previous is None:
+            select_exploration()
+    elif command.action == "finish_replacement" and state.step == "preserve_legacy":
+        select_exploration()
+    elif command.action == "assign_legacy" and state.step not in {"setup", "complete"}:
+        legacy = next((item for item in state.legacyRecords if item.id == str(command.legacyId) and item.status == "unassigned"), None)
+        if legacy is None or command.seat is None or command.seat > players or owned_legacy(command.seat):
+            reject("Assign an imported Legacy to an original player who does not already own one.")
+        if any(item.status == "active" and item.subject.casefold() == legacy.subject.casefold() for item in state.legacyRecords):
+            reject("That subject already has an active Legacy. Leave the imported copy unassigned.")
+        legacy.status, legacy.ownerSeat = "active", command.seat
+        legacy.history.append(LegacyChange(kind="assigned", roundNumber=state.roundNumber, toSeat=command.seat))
+        payload.update(legacyId=legacy.id, seat=command.seat, text=legacy.subject)
+    elif command.action == "select_legacy" and state.step == "select_legacy":
+        legacy = next((item for item in state.legacyRecords if item.id == str(command.legacyId) and item.status == "active"), None)
+        if legacy is None:
+            reject("Choose any active Legacy to explore, regardless of its owner.")
+        state.explorationLegacyId, state.legacy = legacy.id, legacy.subject
+        payload.update(legacyId=legacy.id, text=legacy.subject)
+        baseline = state.existingCardIds
         enter("explore_legacy", state.activeSeat)
+        if state.legacyResumeBaseline:
+            state.existingCardIds = baseline
+            state.legacyResumeBaseline = False
     elif command.action == "advance" and state.step in CONTRIBUTION_STEPS:
         ids = payload["cardIds"]
-        maximum = 2 if state.step == "lens_creates" else 1
+        maximum = 2 if state.step in {"lens_creates", "lens_finishes"} else 1
         if not 1 <= len(ids) <= maximum or len(set(ids)) != len(ids):
-            reject("Select one contribution card (or two nested cards for the Lens opening).")
+            reject("Select one contribution card (or two nested cards on either Lens turn).")
         if any(id not in card_map for id in ids):
             reject("Every contribution must belong to this history.")
         if any(id in state.existingCardIds or id in state.usedCardIds for id in ids):
             reject("Choose cards created during this turn and not used by an earlier contribution.")
         if len(ids) == 2 and not (card_map[ids[0]].parent_id == ids[1] or card_map[ids[1]].parent_id == ids[0]):
-            reject("The Lens opening's two cards must be a parent and child.")
+            reject("The Lens turn's two cards must be directly nested: Period + Event or Event + Scene.")
         if state.step == "explore_legacy" and card_map[ids[0]].type not in {"Event", "Scene"}:
             reject("Explore a Legacy with an Event or Scene.")
         state.usedCardIds.extend(ids)
+        if state.step != "explore_legacy":
+            state.roundCardIds.extend(ids)
+        else:
+            payload["legacyId"] = state.explorationLegacyId
         if state.step == "lens_creates":
             state.tableIndex = 0
             enter("table_creates", others[0])
@@ -177,12 +272,17 @@ def apply_flow_action(game_id: UUID, command: FlowCommand, session: Session = De
             state.lensSeat = state.lensSeat % players + 1
             state.focus = ""
             state.legacy = ""
+            state.roundCardIds = []
+            state.designatedLegacyId = None
+            state.explorationLegacyId = None
             enter("declare_focus", state.lensSeat)
     elif command.action == "finish" and state.step == "declare_focus":
         enter("complete", state.lensSeat)
     else:
         reject("That action is not allowed at the current step.")
 
+    # Compatibility summary only; structured records own lifecycle and identity.
+    state.legacies = [item.subject for item in state.legacyRecords if item.status == "active"]
     revision = flow.revision + 1
     result = session.execute(update(FlowModel).where(FlowModel.game_id == str(game_id), FlowModel.revision == command.expectedRevision).values(state=state.model_dump(), revision=revision))
     if result.rowcount != 1:

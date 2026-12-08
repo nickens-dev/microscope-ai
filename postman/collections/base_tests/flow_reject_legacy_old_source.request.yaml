@@ -1,0 +1,24 @@
+$kind: http-request
+name: flow_reject_legacy_old_source
+url: "{{base_url}}/api/games/{{game_id}}/flow/actions"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "action": "set_legacy",
+      "expectedRevision": {{flow_revision}},
+      "text": "The ancient machines",
+      "sourceCardIds": [
+        "{{period_id}}"
+      ]
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("flow_reject_legacy_old_source", () => {
+        pm.response.to.have.status(422);
+        const result=pm.response.json();
+      });
+order: 7926

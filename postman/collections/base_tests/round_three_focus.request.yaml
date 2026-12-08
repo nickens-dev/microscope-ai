@@ -1,0 +1,22 @@
+$kind: http-request
+name: round_three_focus
+url: "{{base_url}}/api/games/{{game_id}}/flow/actions"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "action": "set_focus",
+      "expectedRevision": {{flow_revision}},
+      "text": "The observatory keepers"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("round_three_focus", () => {
+        pm.response.to.have.status(200);
+        const result=pm.response.json();
+        pm.environment.set("flow_revision",result.revision);
+      });
+order: 7954

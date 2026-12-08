@@ -1,0 +1,25 @@
+$kind: http-request
+name: round_two_finish
+url: "{{base_url}}/api/games/{{game_id}}/flow/actions"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "action": "advance",
+      "expectedRevision": {{flow_revision}},
+      "cardIds": [
+        "{{round_two_exploration_id}}"
+      ]
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("round_two_finish", () => {
+        pm.response.to.have.status(200);
+        const result=pm.response.json();
+        pm.environment.set("flow_revision",result.revision);
+        pm.expect(result.state.roundNumber).to.eql(3);
+      });
+order: 7953

@@ -43,6 +43,12 @@ class FlowTests(GameFixture):
         card = self.create(session,type,parent)
         return self.command(session,"advance",cardIds=[card.id]),card
 
+    def designate(self, session, text):
+        flow = get_flow(self.game.id,session)
+        selected = self.command(session,"set_legacy",text=text,sourceCardIds=[flow.state.roundCardIds[0]])
+        self.assertEqual(selected.state.step,"select_legacy")
+        return self.command(session,"select_legacy",legacyId=selected.state.designatedLegacyId)
+
     def test_complete_round_rotates_lens_and_persists(self):
         with Session(self.engine) as session:
             self.assertEqual(get_flow(self.game.id,session).revision,0)
@@ -56,7 +62,7 @@ class FlowTests(GameFixture):
             self.assertEqual((flow.state.step,flow.state.activeSeat),("lens_finishes",1))
             flow,_ = self.contribute(session)
             self.assertEqual((flow.state.step,flow.state.activeSeat),("choose_legacy",2))
-            self.command(session,"set_legacy",text="The old machines")
+            self.designate(session,"The old machines")
             flow,event = self.contribute(session,"Event",period.id)
             self.assertEqual((flow.state.step,flow.state.roundNumber,flow.state.lensSeat,flow.state.activeSeat),("declare_focus",2,2,2))
             self.assertEqual(flow.state.legacies,["The old machines"])
@@ -162,7 +168,7 @@ class FlowTests(GameFixture):
             self.start(session)
             self.command(session,"set_focus",text="Focus")
             self.contribute(session);self.contribute(session);self.contribute(session)
-            self.command(session,"set_legacy",text="Legacy")
+            self.designate(session,"Legacy")
             period=self.create(session)
             with self.assertRaises(HTTPException):
                 self.command(session,"advance",cardIds=[period.id])
@@ -196,11 +202,11 @@ class FlowTests(GameFixture):
                 self.assertEqual(flow.state.activeSeat,lens)
                 flow,_=self.contribute(session)
                 self.assertEqual(flow.state.activeSeat,(lens-2)%3+1)
-                self.command(session,"set_legacy",text="Shared legacy")
+                self.designate(session,f"Legacy {lens}")
                 flow,_=self.contribute(session,"Event",period.id)
                 self.assertEqual(flow.state.lensSeat,lens%3+1)
             self.assertEqual(flow.state.roundNumber,4)
-            self.assertEqual(flow.state.legacies,["Shared legacy"])
+            self.assertEqual(flow.state.legacies,["Legacy 1","Legacy 2","Legacy 3"])
 
     def test_concurrent_start_commits_exactly_once(self):
         from concurrent.futures import ThreadPoolExecutor

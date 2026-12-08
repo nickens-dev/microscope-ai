@@ -1,0 +1,22 @@
+$kind: http-request
+name: flow_closing_event
+url: "{{base_url}}/api/games/{{game_id}}/cards"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "type": "Event",
+      "parentId": "{{flow_lens_period_id}}",
+      "title": "Closing Event"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("flow_closing_event", () => {
+        pm.response.to.have.status(201);
+        const result=pm.response.json();
+        pm.environment.set("flow_closing_event_id",result.id);
+      });
+order: 7922

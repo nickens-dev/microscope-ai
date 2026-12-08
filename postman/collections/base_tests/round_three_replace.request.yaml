@@ -1,0 +1,27 @@
+$kind: http-request
+name: round_three_replace
+url: "{{base_url}}/api/games/{{game_id}}/flow/actions"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "action": "set_legacy",
+      "expectedRevision": {{flow_revision}},
+      "text": "The observatory keepers",
+      "sourceCardIds": [
+        "{{round_three_close_id}}"
+      ]
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("round_three_replace", () => {
+        pm.response.to.have.status(200);
+        const result=pm.response.json();
+        pm.environment.set("flow_revision",result.revision);
+        pm.environment.set("third_legacy_id",result.state.designatedLegacyId);
+        pm.expect(result.state.step).to.eql("preserve_legacy"); pm.expect(result.state.pendingLegacyId).to.eql(pm.environment.get("first_legacy_id"));
+      });
+order: 7961

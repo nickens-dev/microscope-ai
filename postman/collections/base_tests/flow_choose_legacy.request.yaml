@@ -8,7 +8,10 @@ body:
     {
       "action": "set_legacy",
       "expectedRevision": {{flow_revision}},
-      "text": "The ancient machines"
+      "text": "The ancient machines",
+      "sourceCardIds": [
+        "{{flow_lens_period_id}}"
+      ]
     }
 scripts:
   - type: afterResponse
@@ -16,9 +19,9 @@ scripts:
     code: |-
       pm.test("flow_choose_legacy", () => {
         pm.response.to.have.status(200);
-        const flow=pm.response.json();
-        pm.expect(flow.state.step).to.eql("explore_legacy");
-
-        pm.environment.set("flow_revision",flow.revision);
+        const result=pm.response.json();
+        pm.environment.set("flow_revision",result.revision);
+        pm.environment.set("first_legacy_id",result.state.designatedLegacyId);
+        pm.expect(result.state.step).to.eql("select_legacy"); pm.expect(result.state.legacyRecords[0].ownerSeat).to.eql(2);
       });
 order: 7927

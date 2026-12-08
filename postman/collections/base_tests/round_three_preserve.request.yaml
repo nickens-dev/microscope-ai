@@ -1,0 +1,24 @@
+$kind: http-request
+name: round_three_preserve
+url: "{{base_url}}/api/games/{{game_id}}/flow/actions"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "action": "preserve_legacy",
+      "expectedRevision": {{flow_revision}},
+      "legacyId": "{{first_legacy_id}}",
+      "seat": 1
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("round_three_preserve", () => {
+        pm.response.to.have.status(200);
+        const result=pm.response.json();
+        pm.environment.set("flow_revision",result.revision);
+        pm.expect(result.state.pendingLegacyId).to.eql(pm.environment.get("second_legacy_id")); pm.expect(result.state.legacyRecords.find(x=>x.id===pm.environment.get("first_legacy_id")).ownerSeat).to.eql(1);
+      });
+order: 7963

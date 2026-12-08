@@ -1,0 +1,22 @@
+$kind: http-request
+name: round_three_reject_self_preserve
+url: "{{base_url}}/api/games/{{game_id}}/flow/actions"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "action": "preserve_legacy",
+      "expectedRevision": {{flow_revision}},
+      "legacyId": "{{first_legacy_id}}",
+      "seat": 2
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("round_three_reject_self_preserve", () => {
+        pm.response.to.have.status(422);
+        const result=pm.response.json();
+      });
+order: 7962

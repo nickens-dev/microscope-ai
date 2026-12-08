@@ -7,7 +7,7 @@ body:
   content: |-
     {
       "type": "Scene",
-      "parentId": "{{flow_table_event_id}}",
+      "parentId": "{{flow_closing_event_id}}",
       "title": "flow_lens_scene"
     }
 scripts:

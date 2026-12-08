@@ -11,7 +11,7 @@ needed, such as ``big_picture`` becoming ``bigPicture``.
 from typing import Literal
 from enum import StrEnum
 from datetime import datetime
-from uuid import UUID
+from uuid import UUID, uuid5, NAMESPACE_URL
 from pydantic import BaseModel, Field, model_validator
 
 # ---------------------------------------------------------------------------
@@ -190,8 +190,25 @@ class PaletteEntry(BaseModel):
     text: str
 
 
+class LegacyChange(BaseModel):
+    kind: Literal["designated", "retained", "replaced", "preserved", "assigned"]
+    roundNumber: int
+    fromSeat: int | None = None
+    toSeat: int | None = None
+
+
+class LegacyRecord(BaseModel):
+    id: str
+    subject: str
+    status: Literal["active", "retired", "unassigned"] = "active"
+    ownerSeat: int | None = None
+    sourceCardIds: list[str] = Field(default_factory=list)
+    sourceRound: int | None = None
+    history: list[LegacyChange] = Field(default_factory=list)
+
+
 class FlowState(BaseModel):
-    step: Literal["setup", "declare_focus", "lens_creates", "table_creates", "lens_finishes", "choose_legacy", "explore_legacy", "complete"] = "setup"
+    step: Literal["setup", "declare_focus", "lens_creates", "table_creates", "lens_finishes", "choose_legacy", "preserve_legacy", "select_legacy", "explore_legacy", "complete"] = "setup"
     roundNumber: int = 1
     lensSeat: int = 1
     activeSeat: int = 1
@@ -211,10 +228,33 @@ class FlowState(BaseModel):
     paletteParticipants: list[int] = Field(default_factory=list)
     paletteDeclined: bool = False
     firstPassCards: dict[str, str] = Field(default_factory=dict)
+    roundCardIds: list[str] = Field(default_factory=list)
+    legacyRecords: list[LegacyRecord] = Field(default_factory=list)
+    designatedLegacyId: str | None = None
+    explorationLegacyId: str | None = None
+    pendingLegacyId: str | None = None
+    pendingLegacyOwnerSeat: int | None = None
+    legacyResumeBaseline: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def upgrade_string_legacies(cls, value):
+        if isinstance(value, dict) and "legacyRecords" not in value:
+            value = dict(value)
+            # Old strings provide no ownership evidence. Keep them available for
+            # explicit table assignment instead of silently inventing owners.
+            value["legacyRecords"] = [LegacyRecord(
+                id=str(uuid5(NAMESPACE_URL, f"microscope-legacy:{subject}")),
+                subject=subject, status="unassigned",
+            ).model_dump() for subject in dict.fromkeys(value.get("legacies", []))]
+            if value.get("step") == "explore_legacy":
+                value["step"] = "select_legacy"
+                value["legacyResumeBaseline"] = True
+        return value
 
 
 class FlowCommand(BaseModel):
-    action: Literal["start", "set_bookends", "palette_entry", "palette_decline", "first_pass", "set_focus", "advance", "set_legacy", "finish", "undo"]
+    action: Literal["start", "set_bookends", "palette_entry", "palette_decline", "first_pass", "set_focus", "advance", "set_legacy", "keep_legacy", "preserve_legacy", "finish_replacement", "select_legacy", "assign_legacy", "finish", "undo"]
     expectedRevision: int = Field(ge=0)
     text: str = Field(default="", max_length=2000)
     cardIds: list[UUID] = Field(default_factory=list, max_length=2)
@@ -222,6 +262,8 @@ class FlowCommand(BaseModel):
     paletteNo: str = Field(default="", max_length=10000)
     seat: int | None = Field(default=None, ge=1, le=5)
     paletteKind: Literal["yes", "no"] = "yes"
+    legacyId: UUID | None = None
+    sourceCardIds: list[UUID] = Field(default_factory=list, max_length=100)
     model_config = {"extra": "forbid"}
 
 
