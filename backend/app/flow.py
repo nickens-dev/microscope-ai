@@ -6,7 +6,7 @@ from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 from app.database import get_database_session
 from app.models import CardModel, FlowModel, FlowActionModel, GameModel, utc_now
-from app.schemas import FlowCommand, FlowResponse, FlowState, FlowActionResponse
+from app.schemas import FlowCommand, FlowResponse, FlowState, FlowActionResponse, PaletteEntry
 
 router = APIRouter(prefix="/api/games/{game_id}/flow", tags=["Game flow"])
 CONTRIBUTION_STEPS = {"lens_creates", "table_creates", "lens_finishes", "explore_legacy"}
@@ -77,13 +77,63 @@ def apply_flow_action(game_id: UUID, command: FlowCommand, session: Session = De
             reject("There is no flow action to undo.")
         state = FlowState.model_validate(target.before)
         payload = {"targetRevision": target.revision}
+    elif command.action == "set_bookends" and (state.step == "setup" and state.setupPhase == "bookends" or not state.startingPeriodId and state.step != "setup"):
+        ids = payload["cardIds"]
+        periods = sorted((c for c in cards if c.type == "Period"), key=lambda c: c.position)
+        if len(ids) != 2 or ids[0] == ids[1] or any(id not in card_map or card_map[id].type != "Period" for id in ids):
+            reject("Choose two distinct Periods, starting bookend first and ending bookend second.")
+        if periods[0].id != ids[0] or periods[-1].id != ids[1]:
+            reject("Bookends must be the earliest and latest Periods in this history.")
+        if any(not (card_map[id].summary.strip() or card_map[id].body.strip()) for id in ids):
+            reject("Give both bookends a description and choose their Tone before continuing.")
+        state.startingPeriodId, state.endingPeriodId = ids
+        if state.step == "setup":
+            state.setupPhase = "palette"
+    elif command.action in {"palette_entry", "palette_decline"} and state.step == "setup" and state.setupPhase == "palette":
+        seat = command.seat
+        if seat is None or seat > players or seat in state.paletteParticipants:
+            reject("Choose a player who has not participated in this Palette pass.")
+        payload.update(seat=seat, passNumber=state.palettePass, kind=command.paletteKind)
+        if command.action == "palette_entry":
+            if not payload["text"]:
+                reject("Enter a Palette ingredient, or decline this pass.")
+            state.paletteEntries.append(PaletteEntry(seat=seat, passNumber=state.palettePass, kind=command.paletteKind, text=payload["text"]))
+        else:
+            state.paletteDeclined = True
+        state.paletteParticipants.append(seat)
+        state.paletteYes = "\n".join(e.text for e in state.paletteEntries if e.kind == "yes")
+        state.paletteNo = "\n".join(e.text for e in state.paletteEntries if e.kind == "no")
+        if len(state.paletteParticipants) == players:
+            if state.paletteDeclined:
+                state.setupPhase = "first_pass"
+                state.existingCardIds = list(card_map)
+            else:
+                state.palettePass += 1
+                state.paletteParticipants = []
+    elif command.action == "first_pass" and state.step == "setup" and state.setupPhase == "first_pass":
+        seat = command.seat
+        ids = payload["cardIds"]
+        if seat is None or seat > players or str(seat) in state.firstPassCards:
+            reject("Choose a player who has not completed their First Pass.")
+        if len(ids) != 1 or ids[0] not in card_map or card_map[ids[0]].type not in {"Period", "Event"}:
+            reject("First Pass requires exactly one new Period or Event; Scenes are not allowed.")
+        if ids[0] in state.existingCardIds or ids[0] in state.usedCardIds:
+            reject("Choose a new, unused First Pass card.")
+        if not (card_map[ids[0]].summary.strip() or card_map[ids[0]].body.strip()):
+            reject("Save a description and choose the card's Tone before recording First Pass.")
+        state.firstPassCards[str(seat)] = ids[0]
+        state.usedCardIds.extend(ids)
+        payload["seat"] = seat
+        if len(state.firstPassCards) == players:
+            state.setupPhase = "choose_lens"
     elif command.action == "start" and state.step == "setup":
-        periods = [c for c in cards if c.type == "Period"]
-        if len(periods) < 2:
-            reject("Create at least two Periods for your starting and ending bookends before starting rounds.")
-        state.paletteYes = command.paletteYes.strip()
-        state.paletteNo = command.paletteNo.strip()
-        payload.update(paletteYes=state.paletteYes, paletteNo=state.paletteNo)
+        if state.setupPhase != "choose_lens" or len(state.firstPassCards) != players or not state.startingPeriodId or not state.endingPeriodId:
+            reject("Complete bookends, Palette participation, and every player's First Pass before starting rounds.")
+        if command.seat is None or command.seat > players:
+            reject("Choose the first Lens from the original players.")
+        state.lensSeat = command.seat
+        state.setupPhase = "done"
+        payload["seat"] = command.seat
         enter("declare_focus", state.lensSeat)
     elif command.action == "set_focus" and state.step == "declare_focus":
         if not payload["text"]:

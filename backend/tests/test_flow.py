@@ -15,10 +15,29 @@ class FlowTests(GameFixture):
         flow = get_flow(self.game.id, session)
         return apply_flow_action(self.game.id, FlowCommand(action=action,expectedRevision=flow.revision,**values),session)
 
+    def prepare(self, session):
+        start = self.create(session)
+        end = self.create(session)
+        from app.main import list_cards
+        periods = [c for c in list_cards(self.game.id,session) if c.type == "Period"]
+        start = min(periods,key=lambda c:c.position)
+        self.command(session,"set_bookends",cardIds=[start.id,end.id])
+        players = len(session.get(GameModel,str(self.game.id)).players)
+        self.command(session,"palette_entry",seat=1,paletteKind="yes",text="Ancient machines")
+        self.command(session,"palette_entry",seat=2,paletteKind="no",text="Time travel")
+        for seat in range(3,players+1):
+            self.command(session,"palette_decline",seat=seat)
+        if players == 2:
+            for seat in range(1,players+1):
+                self.command(session,"palette_decline",seat=seat)
+        for seat in range(1,players+1):
+            card = self.create(session)
+            self.command(session,"first_pass",seat=seat,cardIds=[card.id])
+        return get_flow(self.game.id,session)
+
     def start(self, session):
-        self.create(session)
-        self.create(session)
-        return self.command(session,"start",paletteYes="Ancient machines",paletteNo="Time travel")
+        self.prepare(session)
+        return self.command(session,"start",seat=1)
 
     def contribute(self, session, type="Period", parent=None):
         card = self.create(session,type,parent)
@@ -50,7 +69,7 @@ class FlowTests(GameFixture):
             self.assertEqual(restored.revision,revision)
             self.assertEqual(restored.state.roundNumber,2)
             self.assertTrue(restored.canUndo)
-            self.assertEqual(len(restored.recentActions),7)
+            self.assertEqual(restored.recentActions[-1].kind,"advance")
 
     def test_each_seat_gets_one_table_turn_for_two_to_five_players(self):
         for count in range(2,6):
@@ -105,7 +124,7 @@ class FlowTests(GameFixture):
             self.assertEqual(raised.exception.status_code,409)
             flow=get_flow(self.game.id,session)
             self.assertEqual(flow.state.focus,"First")
-            self.assertEqual(len(flow.recentActions),2)
+            self.assertEqual(flow.revision,started.revision+1)
 
     def test_undo_is_logged_and_cards_remain(self):
         with Session(self.engine) as session:
@@ -121,6 +140,8 @@ class FlowTests(GameFixture):
             self.command(session,"undo")
             self.command(session,"undo")
             reset=self.command(session,"undo")
+            while reset.canUndo:
+                reset=self.command(session,"undo")
             self.assertEqual(reset.state.step,"setup")
             self.assertFalse(reset.canUndo)
             self.assertEqual(session.get(GameModel,str(self.game.id)).status,"setup")
@@ -185,17 +206,17 @@ class FlowTests(GameFixture):
         from concurrent.futures import ThreadPoolExecutor
         from threading import Barrier
         with Session(self.engine) as session:
-            self.create(session); self.create(session)
+            prepared=self.prepare(session)
         barrier=Barrier(2)
         def start_once():
             with Session(self.engine) as session:
                 barrier.wait(timeout=5)
                 try:
-                    return apply_flow_action(self.game.id,FlowCommand(action="start",expectedRevision=0),session).revision
+                    return apply_flow_action(self.game.id,FlowCommand(action="start",expectedRevision=prepared.revision,seat=1),session).revision
                 except HTTPException as error:
                     return error.status_code
         with ThreadPoolExecutor(max_workers=2) as workers:
             results=list(workers.map(lambda _:start_once(),range(2)))
-        self.assertEqual(sorted(results),[1,409])
+        self.assertEqual(sorted(results),sorted([prepared.revision+1,409]))
         with Session(self.engine) as session:
-            self.assertEqual(len(get_flow(self.game.id,session).recentActions),1)
+            self.assertEqual(get_flow(self.game.id,session).revision,prepared.revision+1)

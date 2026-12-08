@@ -8,6 +8,7 @@ body:
     {
       "type": "Period",
       "parentId": null,
+      "beforeId": "{{flow_ending_bookend_id}}",
       "title": "flow_lens_period"
     }
 scripts:

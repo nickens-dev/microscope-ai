@@ -9,8 +9,8 @@ from sqlalchemy import create_engine, event, select, func
 from sqlalchemy.orm import Session
 from app.database import Base
 from app.main import create_game, create_card, list_cards, update_card, delete_game
-from app.models import CardModel
-from app.schemas import CreateGameInput, CreateCardInput, CardContentInput
+from app.models import CardModel, FlowModel
+from app.schemas import CreateGameInput, CreateCardInput, CardContentInput, FlowState
 
 class GameFixture(unittest.TestCase):
     def setUp(self):
@@ -38,9 +38,18 @@ class GameFixture(unittest.TestCase):
         ]), session)
 
     def create(self, session, type="Period", parent=None, game=None):
-        return create_card(game or self.game.id, CreateCardInput(type=type, parentId=parent, title="Card"), session)
+        flow = session.get(FlowModel, str(game or self.game.id))
+        end = flow.state.get("endingPeriodId") if flow and type == "Period" else None
+        return create_card(game or self.game.id, CreateCardInput(type=type, parentId=parent, title="Card", summary="Description", beforeId=end), session)
 
 class CardTests(GameFixture):
+    def setUp(self):
+        super().setUp()
+        # Generic card tests cover existing active histories; setup has its own gates.
+        with Session(self.engine) as session:
+            session.add(FlowModel(game_id=str(self.game.id), revision=0, state=FlowState(step="declare_focus").model_dump()))
+            session.commit()
+
     def test_restart_restores_tree_order_and_content(self):
         with Session(self.engine) as session:
             period = self.create(session)

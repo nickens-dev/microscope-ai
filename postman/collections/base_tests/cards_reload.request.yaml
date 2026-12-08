@@ -9,7 +9,7 @@ scripts:
       pm.test("Reload restores tree and edited content", () => {
         pm.response.to.have.status(200);
         const cards = pm.response.json();
-        pm.expect(cards.length).to.eql(3);
+        pm.expect(cards.length).to.eql(6);
         const scene = cards.find(card => card.id === pm.environment.get("scene_id"));
         pm.expect(scene.parentId).to.eql(pm.environment.get("event_id"));
         pm.expect(scene.title).to.eql("Updated scene");

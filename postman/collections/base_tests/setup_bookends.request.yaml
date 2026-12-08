@@ -1,0 +1,26 @@
+$kind: http-request
+name: setup_bookends
+url: "{{base_url}}/api/games/{{game_id}}/flow/actions"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "expectedRevision": {{flow_revision}},
+      "action": "set_bookends",
+      "cardIds": [
+        "{{period_id}}",
+        "{{flow_ending_bookend_id}}"
+      ]
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("setup_bookends", () => {
+        pm.response.to.have.status(200);
+        const result=pm.response.json();
+        pm.environment.set("flow_revision",result.revision);
+        pm.expect(result.state.setupPhase).to.eql("palette");
+      });
+order: 7313

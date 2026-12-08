@@ -8,8 +8,7 @@ body:
     {
       "action": "start",
       "expectedRevision": {{flow_revision}},
-      "paletteYes": "Ancient machines",
-      "paletteNo": "Time travel"
+      "seat": 1
     }
 scripts:
   - type: afterResponse
@@ -22,4 +21,4 @@ scripts:
 
         pm.environment.set("flow_revision",flow.revision);
       });
-order: 7907
+order: 7330

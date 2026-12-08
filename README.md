@@ -27,13 +27,15 @@ Open the URL Vite prints. The development server proxies `/api` to the backend o
 
 [Game rules and flow specification](docs/GAME_RULES_SPEC.md) is the rulebook-backed target, reviewed on 2026-12-01 against Ben Robbins's *Microscope*, First Edition (2011). [Product direction](docs/PRODUCT_DIRECTION.md) links the target model and roadmap. The current application is a guided prototype, not a rules-complete implementation.
 
-Important open corrections: chronological insertion/bookend bounds, structured Palette and First Pass setup, two nested cards on the Lens closing turn, owned/replaced Legacies with a separate exploration choice, and played/dictated Scene lifecycles. The audit in the specification explains these differences. Current tests cover prototype behavior; they do not certify complete rules compliance.
+Important open corrections: two nested cards on the Lens closing turn, owned/replaced Legacies with a separate exploration choice, and played/dictated Scene lifecycles. The audit in the specification explains these differences. Current tests cover prototype behavior; they do not certify complete rules compliance.
 
 ## What is implemented
 
 - A setup form for the history title, big picture, and 2–5 human or AI seats
 - Game creation through FastAPI, with games and ordered players stored in SQLite
 - Loading and error feedback during creation; the game screen uses the saved setup
+- Guided setup: explicitly described bookends, structured Palette passes, one First Pass contribution per seat, and selectable first Lens
+- Chronological insertion before a sibling, with Periods bounded by designated bookends
 - A guided Lens-round turn rail based on the tabletop game loop
 - A non-linear history board organized as History → Period → Event → Scene
 - A card inspector with parent/child summaries and direct navigation
@@ -46,7 +48,7 @@ Saved histories can be permanently deleted from the resume list after confirming
 Card API routes:
 
 - `GET /api/games/{game_id}/cards` loads a history’s cards.
-- `POST /api/games/{game_id}/cards` appends a child (`type`, `parentId`, and content); Periods use `parentId: null`.
+- `POST /api/games/{game_id}/cards` inserts a child (`type`, `parentId`, optional `beforeId`, and content); Periods use `parentId: null`. Omit `beforeId` to append Events/Scenes or undesignated Periods. Once bookends are designated, new Periods require a sibling anchor after the starting bookend and at or before the ending bookend. The UI defaults to insertion before the ending bookend. Sibling positions shift atomically and reload in chronological order.
 - `PUT /api/games/{game_id}/cards/{card_id}` replaces editable content (`title`, `summary`, `body`, `notes`, `tone`). Type and parent remain fixed.
 
 The new `cards` table is created automatically on backend startup for existing databases. Existing saved games begin with an empty timeline. Previously unsaved browser-only cards cannot be recovered. Deleting a history also deletes its cards.
@@ -72,6 +74,8 @@ Create and save cards in the inspector, select the new contribution cards in the
 **Undo last flow action** restores the previous turn state and appends an undo entry to the log. It leaves saved cards intact so they can be revised or resubmitted after undo. Undo can also reopen a completed history. Flow commands carry an expected revision; stale commands return 409 and the UI reloads the latest state.
 
 - `GET /api/games/{game_id}/flow` loads state, revision, undo availability, and the latest 20 flow actions.
-- `POST /api/games/{game_id}/flow/actions` accepts `start`, `set_focus`, `advance`, `set_legacy`, `finish`, or `undo`, plus `expectedRevision` and any required `text` or `cardIds`.
+- `POST /api/games/{game_id}/flow/actions` accepts `set_bookends`, `palette_entry`, `palette_decline`, `first_pass`, `start`, `set_focus`, `advance`, `set_legacy`, `finish`, or `undo`, plus `expectedRevision`. `set_bookends` takes ordered starting/ending `cardIds`; Palette actions take `seat` and entries take `paletteKind` (`yes`/`no`) and `text`; `first_pass` takes `seat` and one `cardIds` value; `start` takes the chosen first-Lens `seat`.
 
-The `game_flows` and `flow_actions` tables are created automatically. Existing histories begin at setup and keep their existing cards. Flow undo does not undo card edits. Full Scene role-play, per-seat AI execution, chronological reordering, and a rules-complete setup wizard remain future work.
+The `game_flows` and `flow_actions` tables are created automatically. Existing histories begin at setup and keep their existing cards. Flow undo does not undo card edits. Existing active histories retain their turn state and free-text Palette. They can designate their earliest/latest Periods as bookends without restarting setup; bounds are enforced after designation. Existing histories still in setup must complete the new setup sequence; pre-existing drafts cannot count as new First Pass contributions. Setup state lives in the versioned flow JSON, so no schema migration or card-ID changes are required.
+
+Full Scene role-play, per-seat AI execution, and moving previously saved cards remain future work. Chronological placement is selected when creating a card; this slice does not move established fiction.

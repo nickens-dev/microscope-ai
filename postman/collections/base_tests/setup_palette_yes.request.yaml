@@ -1,0 +1,24 @@
+$kind: http-request
+name: setup_palette_yes
+url: "{{base_url}}/api/games/{{game_id}}/flow/actions"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "expectedRevision": {{flow_revision}},
+      "action": "palette_entry",
+      "seat": 1,
+      "text": "Ancient machines",
+      "paletteKind": "yes"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("setup_palette_yes", () => {
+        pm.response.to.have.status(200);
+        const result=pm.response.json();
+        pm.environment.set("flow_revision",result.revision);
+      });
+order: 7314

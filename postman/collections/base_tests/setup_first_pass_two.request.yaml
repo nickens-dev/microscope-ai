@@ -1,0 +1,26 @@
+$kind: http-request
+name: setup_first_pass_two
+url: "{{base_url}}/api/games/{{game_id}}/flow/actions"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "expectedRevision": {{flow_revision}},
+      "action": "first_pass",
+      "seat": 2,
+      "cardIds": [
+        "{{first_pass_two_id}}"
+      ]
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("setup_first_pass_two", () => {
+        pm.response.to.have.status(200);
+        const result=pm.response.json();
+        pm.environment.set("flow_revision",result.revision);
+        pm.expect(result.state.setupPhase).to.eql("choose_lens");
+      });
+order: 7321

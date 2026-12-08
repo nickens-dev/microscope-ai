@@ -8,7 +8,9 @@ body:
     {
       "type": "Period",
       "parentId": null,
-      "title": "flow_ending_bookend"
+      "title": "flow_ending_bookend",
+      "summary": "The ending of this history",
+      "tone": "dark"
     }
 scripts:
   - type: afterResponse
@@ -18,4 +20,4 @@ scripts:
         pm.response.to.have.status(201);
         pm.environment.set("flow_ending_bookend_id",pm.response.json().id);
       });
-order: 7905
+order: 7312

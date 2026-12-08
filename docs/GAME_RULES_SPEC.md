@@ -134,13 +134,13 @@ Persist setup participation, bookend identities, roster, ordered cards, Focus hi
 
 Keep an append-only action record. Application undo must clearly state its scope; the current flow-only undo retains cards. A future atomic contribution undo must reconcile cards, facts, Scene results, and provenance before restoring the turn. Editing accepted fiction is a visible correction workflow, not an ordinary way to evade consistency rules. Permanent history deletion is an application feature requiring confirmation and removal of dependent records.
 
-## Implementation audit (2026-12-01)
+## Implementation audit (updated 2026-12-08)
 
 | Area | Current prototype | Required change / acceptance evidence |
 | --- | --- | --- |
 | Saved data | Games, players, ordered card trees, flow snapshots, and flow-action log persist. | Preserve this behavior while extending the schema. |
-| Setup | Checks only for at least two Periods; Palette is free text; any initial card is allowed; Lens starts at seat 1. | Explicit bookend IDs/bounds, Palette passes, First Pass per seat without Scenes, first-Lens selection. |
-| Chronology | Card creation appends among siblings. | Insert between siblings; prevent new Periods outside bookends; reload preserves placement. |
+| Setup | Explicit described bookends; structured Yes/No Palette entries and per-pass participation/declines; exactly one new Period/Event per seat in First Pass; chosen first Lens. Server blocks premature start and setup Scenes. | Covered by setup acceptance tests for 2–5 seats, any player order, repeat/declined passes, persistence, and undo. |
+| Chronology | Creation inserts before a chosen sibling; Events/Scenes may also append. New Periods must be inside designated bounds. Sibling shifts and flow commands serialize on the SQLite write lock. | Covered by insertion/bounds/restart/concurrent-write tests. Existing active histories opt into explicit bounds without resetting play. Moving accepted cards remains outside this slice. |
 | Lens allowance | Opening accepts two nested cards; closing accepts only one. | Closing must also accept the two legal nested pairs. Current one-card closing tests are prototype coverage, not the rule limit. |
 | Turn direction | Normal seats and Lens rotate in increasing seat order; Legacy seat is the preceding seat. | Keep the mapping explicit: left = next seat, right = previous seat. |
 | Focus | Text and actor/round log persist. No semantic relevance check. | Make relation review visible without granting AI veto authority. |
@@ -154,7 +154,7 @@ Keep an append-only action record. Application undo must clearly state its scope
 
 ## Delivery order and acceptance gates
 
-1. **Chronology and setup:** designated bookends and bounded insertion; Palette participation; exactly one Period/Event First Pass per seat; selectable first Lens. Reject out-of-bounds placement and premature start.
+1. **Chronology and setup (delivered 2026-12-08):** designated bookends and bounded insertion; Palette participation; exactly one Period/Event First Pass per seat; selectable first Lens. Reject out-of-bounds placement and premature start.
 2. **Correct round and Legacy rules:** allow both nested-pair choices on Lens closing; add owned Legacies, replacement/transfer, and independent exploration target; enforce dictated-only Scene exploration. Test 2-5 seats, both directions, wraparound, and old-Legacy exploration.
 3. **Scene lifecycle:** save played/dictated mode, Question, setting, answer/moot state, Tone adjudication, and authority; block main-turn advancement until closure. Add cast/thought order and Push tests.
 4. **Provenance and correction:** record accepted contributions, content versions, and session state; test correction/undo boundaries, concurrent commands, reload, and deletion cleanup.

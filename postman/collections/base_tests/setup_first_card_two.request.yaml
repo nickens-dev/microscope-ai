@@ -1,0 +1,23 @@
+$kind: http-request
+name: setup_first_card_two
+url: "{{base_url}}/api/games/{{game_id}}/cards"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "type": "Event",
+      "parentId": "{{flow_ending_bookend_id}}",
+      "summary": "An established outcome",
+      "title": "First Pass two"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("setup_first_card_two", () => {
+        pm.response.to.have.status(201);
+        const result=pm.response.json();
+        pm.environment.set("first_pass_two_id",result.id);
+      });
+order: 7320

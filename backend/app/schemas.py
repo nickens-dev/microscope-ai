@@ -166,6 +166,7 @@ class CardContentInput(BaseModel):
 class CreateCardInput(CardContentInput):
     type: CardType
     parent_id: UUID | None = Field(default=None, alias="parentId")
+    before_id: UUID | None = Field(default=None, alias="beforeId")
 
     model_config = {"populate_by_name": True, "extra": "forbid"}
 
@@ -182,6 +183,13 @@ class CardResponse(CardContentInput):
     model_config = {"populate_by_name": True, "from_attributes": True}
 
 
+class PaletteEntry(BaseModel):
+    seat: int = Field(ge=1, le=5)
+    passNumber: int = Field(ge=1)
+    kind: Literal["yes", "no"]
+    text: str
+
+
 class FlowState(BaseModel):
     step: Literal["setup", "declare_focus", "lens_creates", "table_creates", "lens_finishes", "choose_legacy", "explore_legacy", "complete"] = "setup"
     roundNumber: int = 1
@@ -195,15 +203,25 @@ class FlowState(BaseModel):
     paletteNo: str = ""
     existingCardIds: list[str] = Field(default_factory=list)
     usedCardIds: list[str] = Field(default_factory=list)
+    setupPhase: Literal["bookends", "palette", "first_pass", "choose_lens", "done"] = "bookends"
+    startingPeriodId: str | None = None
+    endingPeriodId: str | None = None
+    paletteEntries: list[PaletteEntry] = Field(default_factory=list)
+    palettePass: int = 1
+    paletteParticipants: list[int] = Field(default_factory=list)
+    paletteDeclined: bool = False
+    firstPassCards: dict[str, str] = Field(default_factory=dict)
 
 
 class FlowCommand(BaseModel):
-    action: Literal["start", "set_focus", "advance", "set_legacy", "finish", "undo"]
+    action: Literal["start", "set_bookends", "palette_entry", "palette_decline", "first_pass", "set_focus", "advance", "set_legacy", "finish", "undo"]
     expectedRevision: int = Field(ge=0)
     text: str = Field(default="", max_length=2000)
     cardIds: list[UUID] = Field(default_factory=list, max_length=2)
     paletteYes: str = Field(default="", max_length=10000)
     paletteNo: str = Field(default="", max_length=10000)
+    seat: int | None = Field(default=None, ge=1, le=5)
+    paletteKind: Literal["yes", "no"] = "yes"
     model_config = {"extra": "forbid"}
 
 

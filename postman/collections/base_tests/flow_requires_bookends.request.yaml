@@ -14,4 +14,4 @@ scripts:
     language: text/javascript
     code: |-
       pm.test("Two bookend Periods are required", () => pm.response.to.have.status(422));
-order: 7903
+order: 7311

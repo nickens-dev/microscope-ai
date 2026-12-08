@@ -40,7 +40,7 @@ The agent proposes a typed action. The engine validates structural permissions, 
 
 ## Next slices
 
-1. Chronological insertion and explicit bookend bounds; structured Palette and First Pass setup.
+1. Delivered: chronological insertion and explicit bookend bounds; structured Palette passes, per-seat First Pass, and first-Lens selection.
 2. Rule-aligned Lens closing allowance and owned Legacy lifecycle with a separate exploration target.
 3. Dictated Scene completion, then played Scene setup, character authority, and Push.
 4. Contribution provenance, correction/undo scope, and session pause/resume.

@@ -14,17 +14,19 @@ The route layer is currently responsible for:
 from uuid import UUID
 
 from fastapi import FastAPI, HTTPException, Response, status, Depends
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
+from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session, selectinload
 
 from app.database import Base, engine, get_database_session
 from app.flow import router as flow_router
-from app.models import CardModel, GameModel, PlayerModel, utc_now
+from app.models import CardModel, GameModel, PlayerModel, FlowModel, utc_now
 from app.schemas import (
     CardContentInput, CardResponse, CreateCardInput,
     CreateGameInput,
     GameResponse,
     GameStatus,
+    FlowState,
 )
 
 # ---------------------------------------------------------------------------
@@ -145,7 +147,7 @@ def delete_game(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-# Card parents and types are immutable in this slice. Siblings append in order.
+# Card parents and types are immutable; insertion preserves sibling chronology.
 def require_game(game_id: UUID, session: Session) -> GameModel:
     game = session.get(GameModel, str(game_id))
     if game is None:
@@ -166,6 +168,10 @@ def list_cards(game_id: UUID, session: Session = Depends(get_database_session)) 
 @app.post("/api/games/{game_id}/cards", response_model=CardResponse, status_code=201)
 def create_card(game_id: UUID, card: CreateCardInput, session: Session = Depends(get_database_session)) -> CardResponse:
     game = require_game(game_id, session)
+    # Serialize insertion and flow commands before reading positions or bounds.
+    session.execute(insert(FlowModel).values(game_id=str(game_id), revision=0, state=FlowState().model_dump()).on_conflict_do_nothing(index_elements=["game_id"]))
+    session.expire_all()
+    state = FlowState.model_validate(session.get(FlowModel, str(game_id)).state)
     parent_id = str(card.parent_id) if card.parent_id else None
     if parent_id is None:
         expected_type = "Period"
@@ -177,14 +183,33 @@ def create_card(game_id: UUID, card: CreateCardInput, session: Session = Depends
     if card.type != expected_type:
         raise HTTPException(status_code=422, detail="Cards must follow History → Period → Event → Scene")
 
-    last_position = session.scalar(select(func.max(CardModel.position)).where(
+    def reject(message):
+        session.rollback()
+        raise HTTPException(422, message)
+
+    if state.step == "setup" and card.type == "Scene":
+        reject("Scenes are not allowed during setup. First Pass uses Periods or Events only.")
+    siblings = list(session.scalars(select(CardModel).where(
         CardModel.game_id == str(game_id), CardModel.parent_id == parent_id,
-    ))
+    ).order_by(CardModel.position)))
+    before = next((s for s in siblings if s.id == str(card.before_id)), None) if card.before_id else None
+    if card.before_id and before is None:
+        reject("The placement card must be a sibling in this history.")
+    position = before.position if before else (siblings[-1].position + 1 if siblings else 0)
+    if card.type == "Period" and state.startingPeriodId:
+        start = session.get(CardModel, state.startingPeriodId)
+        end = session.get(CardModel, state.endingPeriodId)
+        if not start or not end or not start.position < position <= end.position:
+            reject("Place new Periods after the starting bookend and before the ending bookend.")
+    session.execute(update(CardModel).where(
+        CardModel.game_id == str(game_id), CardModel.parent_id == parent_id,
+        CardModel.position >= position,
+    ).values(position=CardModel.position + 1))
     created = CardModel(
         game_id=str(game_id), parent_id=parent_id, type=card.type.value,
         title=card.title, summary=card.summary, body=card.body,
         notes=card.notes, tone=card.tone.value,
-        position=0 if last_position is None else last_position + 1,
+        position=position,
     )
     session.add(created)
     game.updated_at = utc_now()

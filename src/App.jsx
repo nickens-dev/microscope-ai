@@ -252,6 +252,8 @@ function Game({ game, onExit }) {
   const [flow, setFlow] = useState(null)
   const [flowBusy, setFlowBusy] = useState(true)
   const [flowDirty, setFlowDirty] = useState(false)
+  const [placement, setPlacement] = useState("")
+  useEffect(() => { setPlacement("") }, [selectedId])
 
   useEffect(() => {
     let active = true
@@ -290,8 +292,11 @@ function Game({ game, onExit }) {
   const [railOpen, setRailOpen] = useState(true)
   const selected = cards.find(c => c.id === selectedId) || cards[0]
   const parent = cards.find(c => c.id === selected.parent)
-  const children = cards.filter(c => c.parent === selected.id)
-  const periods = cards.filter(c => c.type === 'Period')
+  const children = cards.filter(c => c.parent === selected.id).sort((a,b) => a.position - b.position)
+  const periods = cards.filter(c => c.type === 'Period').sort((a,b) => a.position - b.position)
+  const bounded = selected.type === 'History' && Boolean(flow?.state.startingPeriodId)
+  const beforeId = placement || (bounded ? flow.state.endingPeriodId : null)
+  const canAdd = !(flow?.state.step === 'setup' && selected.type === 'Event')
   const activePlayer = players.find(p => p.seat === flow?.state.activeSeat)
   const breadcrumb = useMemo(() => {
     const out=[]; let current=selected
@@ -300,7 +305,7 @@ function Game({ game, onExit }) {
   }, [selected, cards])
 
   const addChild = async () => {
-    if (creatingCard.current || pending || flowBusy || loadingCards || loadError || selected.type === 'Scene') return
+    if (creatingCard.current || pending || flowBusy || loadingCards || loadError || selected.type === 'Scene' || !canAdd) return
     if (dirty) { setCardError("Save or discard your card edits before adding a child."); return }
     const nextType = selected.type === 'History' ? 'Period' : selected.type === 'Period' ? 'Event' : 'Scene'
     creatingCard.current = true
@@ -309,10 +314,12 @@ function Game({ game, onExit }) {
     try {
       const saved = await createCard(game.id, {
         type: nextType, parentId: selected.type === 'History' ? null : selected.id,
+        beforeId,
         title: `Untitled ${nextType}`, summary: '', body: '', notes: '', tone: 'light',
       })
       const item = displayCard(saved, game.id)
-      setCards(current => [...current, item])
+      const refreshed = await listCards(game.id)
+      setCards(current => [current[0], ...refreshed.map(card => displayCard(card, game.id))])
       setSelectedId(item.id)
     } catch (error) {
       setCardError(error.message)
@@ -363,7 +370,7 @@ function Game({ game, onExit }) {
           onDirty={value => { setDirty(value); setCardError("") }} onBusy={setPending} blocked={flowBusy}
           onSaved={saved => setCards(current => current.map(card => card.id === saved.id ? displayCard(saved, game.id) : card))} />}
       {parent && <section className="relation"><small>PARENT</small><button onClick={()=>selectCard(parent.id)}><span>{parent.type}</span><strong>{parent.title}</strong><b>↑</b></button></section>}
-      <section className="relation"><div className="relation-label"><small>CHILDREN</small><span>{children.length}</span></div>{children.map(c=><button onClick={()=>selectCard(c.id)} key={c.id}><span>{c.type}</span><strong>{c.title}</strong><b>→</b></button>)}{selected.type!=='Scene'&&<button className="add-child" disabled={pending || flowBusy || loadingCards || Boolean(loadError)} onClick={addChild}>+ Add {selected.type==='History'?'Period':selected.type==='Period'?'Event':'Scene'}</button>}</section>
+      <section className="relation"><div className="relation-label"><small>CHILDREN · CHRONOLOGICAL ORDER</small><span>{children.length}</span></div>{children.map(c=><button onClick={()=>selectCard(c.id)} key={c.id}><span>{c.type}{c.id === flow?.state.startingPeriodId ? ' · Starting bookend' : c.id === flow?.state.endingPeriodId ? ' · Ending bookend' : ''}</span><strong>{c.title}</strong><b>→</b></button>)}{selected.type!=='Scene'&&<><label>New card placement<select value={beforeId || ''} disabled={pending || flowBusy} onChange={e => setPlacement(e.target.value)}>{!bounded && <option value="">After all existing cards</option>}{children.filter(c => !bounded || c.id !== flow.state.startingPeriodId).map(c => <option key={c.id} value={c.id}>Before {c.title}</option>)}</select></label><button className="add-child" disabled={pending || flowBusy || loadingCards || Boolean(loadError) || !canAdd} onClick={addChild}>+ Add {selected.type==='History'?'Period':selected.type==='Period'?'Event':'Scene'}</button>{!canAdd && <p>Scenes become available after setup.</p>}</>}</section>
     </aside>
   </main>
 }

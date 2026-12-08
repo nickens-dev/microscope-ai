@@ -1,0 +1,20 @@
+$kind: http-request
+name: setup_reject_outside_bookends
+url: "{{base_url}}/api/games/{{game_id}}/cards"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "type": "Period",
+      "title": "Outside history"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("setup_reject_outside_bookends", () => {
+        pm.response.to.have.status(422);
+        const result=pm.response.json();
+      });
+order: 7331
