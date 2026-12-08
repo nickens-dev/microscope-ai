@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { actOnFlow, getFlow } from "./api/games.js";
 import LegacyControls from "./LegacyControls.jsx";
+import SetupOracle from "./SetupOracle.jsx";
 
 const steps = [
   ["declare_focus", "Declare focus", "Name the thread for this round."],
@@ -14,7 +15,7 @@ const steps = [
 ];
 const labels = {start:"Started rounds",set_focus:"Declared Focus",advance:"Recorded contribution",set_legacy:"Designated Legacy",keep_legacy:"Retained Legacy",preserve_legacy:"Preserved discarded Legacy",finish_replacement:"Finished Legacy replacements",select_legacy:"Selected exploration Legacy",assign_legacy:"Assigned imported Legacy",finish:"Finished history",undo:"Undid flow action"};
 
-export default function GameFlow({ game, cards, blocked, onState, onBusy, onDirty }) {
+export default function GameFlow({ game, cards, blocked, onState, onBusy, onDirty, externalFlow, onSelectCard }) {
   const [flow, setFlow] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -38,6 +39,7 @@ export default function GameFlow({ game, cards, blocked, onState, onBusy, onDirt
   }
 
   useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
+  useEffect(() => {if(externalFlow)setFlow(externalFlow)},[externalFlow]);
   useEffect(() => {
     let active = true;
     setLoading(true); onBusy(true); setError("");
@@ -54,7 +56,7 @@ export default function GameFlow({ game, cards, blocked, onState, onBusy, onDirt
     setSaving(true); onBusy(true); setError("");
     try {
       const saved = await actOnFlow(game.id, { action, expectedRevision:flow.revision, text,
-        cardIds:selected, ...extra });
+        cardIds:selected, ...(["advance","first_pass"].includes(action) ? {cardVersions:Object.fromEntries(selected.map(id=>[id,cards.find(c=>c.id===id)?.revision]))} : {}), ...extra });
       setFlow(saved); onState(saved);
       discardInput();
     } catch (error) {
@@ -77,7 +79,7 @@ export default function GameFlow({ game, cards, blocked, onState, onBusy, onDirt
   const contribution = ["lens_creates","table_creates","lens_finishes","explore_legacy"].includes(state.step);
   const candidates = cards.filter(card => !state.existingCardIds.includes(card.id) && !state.usedCardIds.includes(card.id)
     && (state.step !== "explore_legacy" || ["Event","Scene"].includes(card.type)));
-  const disabled = saving || blocked;
+  const disabled = saving || blocked || state.sessionStatus === "paused" || Boolean(state.activeSceneId);
   const activeLegacies = state.legacyRecords.filter(item => item.status === "active");
   const unassignedLegacies = state.legacyRecords.filter(item => item.status === "unassigned");
   const unownedSeats = game.players.filter(p => !activeLegacies.some(item => item.ownerSeat === p.seat));
@@ -101,6 +103,12 @@ export default function GameFlow({ game, cards, blocked, onState, onBusy, onDirt
       <span>{i < stepIndex ? '✓' : i+1}</span><div><strong>{label}</strong><p>{description}</p></div>
     </div>)}</div>
     {error && <div className="flow-error" role="alert"><p>{error}</p><button type="button" disabled={disabled} onClick={() => setAttempt(attempt + 1)}>Reload game flow</button></div>}
+    <section className="session-controls"><h3>Session {state.sessionNumber} · {state.sessionStatus}</h3>
+      <button type="button" disabled={saving || blocked || dirty || state.step === "complete"} onClick={()=>act(state.sessionStatus === "paused" ? "resume" : "pause")}>{state.sessionStatus === "paused" ? "Resume session" : "Pause session now"}</button>
+      {!["setup","complete"].includes(state.step) && state.sessionStatus === "running" && <button type="button" disabled={saving || blocked || dirty} onClick={()=>act("plan_pause",{stopAfterRound:!state.stopAfterRound})}>{state.stopAfterRound ? "Cancel planned session ending" : "Pause after this Focus and Legacy"}</button>}
+      {state.stopAfterRound && <p>This is the last Focus of this session. Play pauses after its Legacy exploration.</p>}
+      {state.activeSceneId && <><p>Complete the active Scene before advancing the main turn.</p><button type="button" disabled={saving || blocked} onClick={()=>onSelectCard(state.activeSceneId)}>Continue active Scene</button></>}
+    </section>
     <form className="flow-controls" onSubmit={event => {
       event.preventDefault();
       if (state.step === "setup") {
@@ -145,12 +153,13 @@ export default function GameFlow({ game, cards, blocked, onState, onBusy, onDirt
           <label>Owner<select value={importedSeat || ""} onChange={e => setImportSeat(e.target.value)}>{!unownedSeats.length && <option value="">Every player owns a Legacy</option>}{unownedSeats.map(p => <option key={p.id} value={p.seat}>{p.name}</option>)}</select></label>
           <button type="button" disabled={!importedSeat} onClick={() => act("assign_legacy", {legacyId:importedId,seat:importedSeat})}>Assign saved Legacy</button>
         </details>}
-        {dirty && <button type="button" onClick={discardInput}>Discard flow input</button>}
       </fieldset>
+      {state.step === "setup" && state.setupPhase === "palette" && <SetupOracle disabled={disabled} hasPaletteDraft={Boolean(text)} onPalette={(kind,value)=>{setPaletteKind(kind);setText(value)}} />}
+      {dirty && <button type="button" disabled={saving} onClick={discardInput}>Discard flow input</button>}
       {saving && <p role="status">Saving game flow…</p>}
     </form>
     <button className="undo-flow" disabled={disabled || !flow.canUndo || dirty} onClick={() => act("undo")}>Undo last flow action</button>
-    <p className="flow-note">Undo changes turn progress. Saved cards remain on the timeline.</p>
+    <p className="flow-note">Undo withdraws the last turn acceptance or reverses a flow choice. Saved cards, Scene records, content versions, and session state remain. Change established fiction through an explicit correction.</p>
     <details className="flow-context"><summary>Palette and Legacies</summary>
       <p>Include: {state.paletteYes || "None specified"}</p><p>Exclude: {state.paletteNo || "None specified"}</p>
       <ul>{state.paletteEntries.map((entry,i) => <li key={i}>Pass {entry.passNumber} · {game.players.find(p => p.seat === entry.seat)?.name} · {entry.kind}: {entry.text}</li>)}</ul>
@@ -158,7 +167,7 @@ export default function GameFlow({ game, cards, blocked, onState, onBusy, onDirt
       <details><summary>Legacy records and ownership history</summary>{state.legacyRecords.map(item => <div key={item.id}><p>{item.subject} · {item.status}{item.sourceRound ? ` · first designated in round ${item.sourceRound}` : " · imported subject"}</p><p>Source appearances: {item.sourceCardIds.map(id => cards.find(c => c.id === id)?.title || "Card unavailable").join(", ") || "Not recorded"}</p><ul>{item.history.map((change,i) => <li key={i}>Round {change.roundNumber} · {change.kind}{change.fromSeat ? ` · from ${game.players.find(p => p.seat === change.fromSeat)?.name}` : ""}{change.toSeat ? ` · to ${game.players.find(p => p.seat === change.toSeat)?.name}` : ""}</li>)}</ul></div>)}</details>
     </details>
     <details className="flow-log"><summary>Recent game actions</summary>
-      <ol>{flow.recentActions.map(action => <li key={action.revision}>Round {action.roundNumber} · {game.players.find(p => p.seat === (action.payload.seat || action.activeSeat))?.name}: {labels[action.kind] || ({set_bookends:"Designated bookends",palette_entry:"Added Palette ingredient",palette_decline:"Declined Palette pass",first_pass:"Recorded First Pass"})[action.kind]}
+      <ol>{flow.recentActions.map(action => <li key={action.revision}>Round {action.roundNumber} · {game.players.find(p => p.seat === (action.payload.seat || action.activeSeat))?.name}: {labels[action.kind] || ({set_bookends:"Designated bookends",palette_entry:"Added Palette ingredient",palette_decline:"Declined Palette pass",first_pass:"Recorded First Pass",scene:`Scene: ${action.payload.scene?.kind}`,pause:"Paused session",resume:"Resumed session",plan_pause:action.payload.stopAfterRound ? "Planned last Focus" : "Cancelled last Focus plan"})[action.kind]}
         {action.payload.text && <span> — {action.payload.text}</span>}
         {action.payload.cardIds?.map(id => <span key={id}> — {cards.find(c => c.id === id)?.title || "Card"}</span>)}
         {action.payload.sourceCardIds?.map(id => <span key={id}> — source: {cards.find(c => c.id === id)?.title || "Card"}</span>)}

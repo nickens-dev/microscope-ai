@@ -1,0 +1,29 @@
+$kind: http-request
+name: dictated_begin
+url: "{{base_url}}/api/games/{{game_id}}/flow/actions"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "action": "scene",
+      "expectedRevision": {{flow_revision}},
+      "scene": {
+        "kind": "begin",
+        "cardId": "{{flow_lens_scene_id}}",
+        "seat": 1,
+        "question": "Who sealed the map?",
+        "setting": "Inside the archive",
+        "reviewedRules": true
+      }
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("dictated_begin", () => {
+        pm.response.to.have.status(200);
+        const result=pm.response.json();
+        pm.environment.set("flow_revision",result.revision);
+      });
+order: 7923.1

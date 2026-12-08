@@ -1,0 +1,14 @@
+$kind: http-request
+name: source_oracles
+url: "{{base_url}}/api/setup/oracles"
+method: GET
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("source_oracles", () => {
+        pm.response.to.have.status(200);
+        const result=pm.response.json();
+        pm.expect(result[0].id).to.eql("to-the-stars-v1");
+      });
+order: 1001

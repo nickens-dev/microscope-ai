@@ -1,0 +1,30 @@
+$kind: http-request
+name: played_begin
+url: "{{base_url}}/api/games/{{game_id}}/flow/actions"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "action": "scene",
+      "expectedRevision": {{flow_revision}},
+      "scene": {
+        "kind": "begin",
+        "cardId": "{{played_scene_id}}",
+        "seat": 2,
+        "mode": "played",
+        "question": "Who opens the archive?",
+        "setting": "The old observatory",
+        "reviewedRules": true
+      }
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("played_begin", () => {
+        pm.response.to.have.status(200);
+        const result=pm.response.json();
+        pm.environment.set("flow_revision",result.revision);
+      });
+order: 7972

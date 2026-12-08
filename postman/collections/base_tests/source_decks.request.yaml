@@ -1,0 +1,14 @@
+$kind: http-request
+name: source_decks
+url: "{{base_url}}/api/reference/decks"
+method: GET
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("source_decks", () => {
+        pm.response.to.have.status(200);
+        const result=pm.response.json();
+        pm.expect(result[0].cardCount).to.eql(27);
+      });
+order: 1004

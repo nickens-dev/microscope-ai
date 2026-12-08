@@ -5,7 +5,9 @@ from sqlalchemy import select, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 from app.database import get_database_session
-from app.models import CardModel, FlowModel, FlowActionModel, GameModel, utc_now
+from app.models import CardModel, FlowModel, FlowActionModel, GameModel, ContributionModel, utc_now
+from app.scenes import apply_scene
+from app.provenance import accept_contribution, version_for
 from app.schemas import FlowCommand, FlowResponse, FlowState, FlowActionResponse, PaletteEntry, LegacyRecord, LegacyChange
 
 router = APIRouter(prefix="/api/games/{game_id}/flow", tags=["Game flow"])
@@ -25,7 +27,7 @@ def actions_for(game_id, session):
 
 def undo_target(actions):
     undone = {action.payload["targetRevision"] for action in actions if action.kind == "undo"}
-    return next((action for action in reversed(actions) if action.kind != "undo" and action.revision not in undone), None)
+    return next((action for action in reversed(actions) if action.kind not in {"undo", "scene", "pause", "resume", "plan_pause"} and action.revision not in undone), None)
 
 
 def load_state(raw, actions):
@@ -47,8 +49,17 @@ def response_for(game_id, session):
     flow = session.get(FlowModel, str(game_id))
     actions = actions_for(game_id, session)
     state = load_state(flow.state, actions) if flow else FlowState()
-    return FlowResponse(revision=flow.revision if flow else 0, state=state, canUndo=undo_target(actions) is not None,
-        recentActions=[FlowActionResponse(revision=a.revision, kind=a.kind, payload=a.payload,
+    hidden = {id for id,scene in state.scenes.items() if scene.phase == "push_votes"}
+    for id in hidden:
+        state.scenes[id].push.votes = []
+    def public_payload(action):
+        payload = dict(action.payload)
+        if action.kind == "scene" and payload.get("scene", {}).get("kind") == "vote":
+            payload["scene"] = {"kind":"vote", "cardId":payload["scene"]["cardId"], "seat":payload["scene"]["seat"]}
+        return payload
+    return FlowResponse(revision=flow.revision if flow else 0, state=state,
+        canUndo=undo_target(actions) is not None and not state.activeSceneId and state.sessionStatus == "running",
+        recentActions=[FlowActionResponse(revision=a.revision, kind=a.kind, payload=public_payload(a),
             roundNumber=a.before["roundNumber"], activeSeat=a.before["activeSeat"], createdAt=a.created_at) for a in actions[-20:]])
 
 
@@ -102,11 +113,45 @@ def apply_flow_action(game_id: UUID, command: FlowCommand, session: Session = De
         state.pendingLegacyOwnerSeat = None
         enter("select_legacy", state.activeSeat)
 
-    if command.action == "undo":
+    if before.sessionStatus == "paused" and command.action != "resume":
+        reject("This session is paused. Resume it before changing cards, Scenes, or turn progress.")
+    if state.activeSceneId and command.action not in {"scene", "pause", "resume", "plan_pause"}:
+        reject("Complete the active Scene before advancing or undoing the main turn.")
+    if command.action in {"advance", "first_pass"}:
+        ids = payload["cardIds"]
+        if set(command.cardVersions) != set(ids):
+            reject("Include the reviewed content version for each contribution card.")
+        if any(id in card_map and command.cardVersions[id] != version_for(card_map[id], session) for id in ids):
+            session.rollback()
+            raise HTTPException(409, "A contribution card changed. Reload and review its current content before accepting it.")
+
+    if command.action == "pause":
+        if state.step == "complete":
+            reject("This history is finished; undo its finish before starting another session.")
+        state.sessionStatus = "paused"
+    elif command.action == "resume":
+        if state.sessionStatus != "paused":
+            reject("This session is already running.")
+        state.sessionStatus = "running"
+        state.sessionNumber += 1
+    elif command.action == "plan_pause":
+        if state.step in {"setup", "complete"}:
+            reject("Plan a last Focus after starting rounds.")
+        state.stopAfterRound = command.stopAfterRound
+        payload["stopAfterRound"] = command.stopAfterRound
+    elif command.action == "scene":
+        apply_scene(state, command, card_map, players, session, reject)
+        payload["scene"] = command.scene.model_dump(mode="json")
+        payload["seat"] = command.scene.seat
+    elif command.action == "undo":
         target = undo_target(actions)
         if target is None:
             reject("There is no flow action to undo.")
         state = load_state(target.before, [a for a in actions if a.revision < target.revision])
+        # Flow-only undo withdraws acceptance, never saved fiction/Scene content
+        # or session controls that happened after the main-turn action.
+        state.scenes, state.activeSceneId = before.scenes, before.activeSceneId
+        state.sessionStatus, state.sessionNumber, state.stopAfterRound = before.sessionStatus, before.sessionNumber, before.stopAfterRound
         payload = {"targetRevision": target.revision}
     elif command.action == "set_bookends" and (state.step == "setup" and state.setupPhase == "bookends" or not state.startingPeriodId and state.step != "setup"):
         ids = payload["cardIds"]
@@ -251,6 +296,13 @@ def apply_flow_action(game_id: UUID, command: FlowCommand, session: Session = De
             reject("The Lens turn's two cards must be directly nested: Period + Event or Event + Scene.")
         if state.step == "explore_legacy" and card_map[ids[0]].type not in {"Event", "Scene"}:
             reject("Explore a Legacy with an Event or Scene.")
+        for id in ids:
+            if card_map[id].type == "Scene":
+                scene = state.scenes.get(id)
+                if scene is None or scene.phase != "complete":
+                    reject("Complete the Scene's Question, answer/moot result, and Tone before accepting its contribution.")
+                if state.step == "explore_legacy" and scene.mode != "dictated":
+                    reject("Legacy exploration accepts Events or completed dictated Scenes only.")
         state.usedCardIds.extend(ids)
         if state.step != "explore_legacy":
             state.roundCardIds.extend(ids)
@@ -275,6 +327,9 @@ def apply_flow_action(game_id: UUID, command: FlowCommand, session: Session = De
             state.roundCardIds = []
             state.designatedLegacyId = None
             state.explorationLegacyId = None
+            if state.stopAfterRound:
+                state.sessionStatus = "paused"
+                state.stopAfterRound = False
             enter("declare_focus", state.lensSeat)
     elif command.action == "finish" and state.step == "declare_focus":
         enter("complete", state.lensSeat)
@@ -284,6 +339,13 @@ def apply_flow_action(game_id: UUID, command: FlowCommand, session: Session = De
     # Compatibility summary only; structured records own lifecycle and identity.
     state.legacies = [item.subject for item in state.legacyRecords if item.status == "active"]
     revision = flow.revision + 1
+    if command.action == "advance" or command.action == "first_pass":
+        payload["contributionId"] = accept_contribution(game_id, revision, before, state, payload["cardIds"], card_map, session,
+            seat=command.seat if command.action == "first_pass" else None)
+    if command.action == "undo":
+        contribution = session.scalar(select(ContributionModel).where(ContributionModel.game_id == str(game_id), ContributionModel.action_revision == payload["targetRevision"]))
+        if contribution:
+            contribution.withdrawn_at_revision = revision
     result = session.execute(update(FlowModel).where(FlowModel.game_id == str(game_id), FlowModel.revision == command.expectedRevision).values(state=state.model_dump(), revision=revision))
     if result.rowcount != 1:
         session.rollback()

@@ -1,0 +1,14 @@
+$kind: http-request
+name: source_deck_search
+url: "{{base_url}}/api/reference/decks/magical-girl-godborn-v1?q=agatha&kind=Scene"
+method: GET
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("source_deck_search", () => {
+        pm.response.to.have.status(200);
+        const result=pm.response.json();
+        pm.expect(result.matchedCards).to.be.above(0); pm.expect(result.cards.every(c=>c.kind==="Scene")).to.eql(true);
+      });
+order: 1006

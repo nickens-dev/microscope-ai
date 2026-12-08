@@ -1,0 +1,28 @@
+$kind: http-request
+name: dictated_answer
+url: "{{base_url}}/api/games/{{game_id}}/flow/actions"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "action": "scene",
+      "expectedRevision": {{flow_revision}},
+      "scene": {
+        "kind": "dictate",
+        "cardId": "{{flow_lens_scene_id}}",
+        "seat": 1,
+        "text": "The keeper seals the map.",
+        "answer": "The keeper."
+      }
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("dictated_answer", () => {
+        pm.response.to.have.status(200);
+        const result=pm.response.json();
+        pm.environment.set("flow_revision",result.revision);
+      });
+order: 7923.2

@@ -1,0 +1,27 @@
+$kind: http-request
+name: dictated_tone_one
+url: "{{base_url}}/api/games/{{game_id}}/flow/actions"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "action": "scene",
+      "expectedRevision": {{flow_revision}},
+      "scene": {
+        "kind": "tone",
+        "cardId": "{{flow_lens_scene_id}}",
+        "seat": 1,
+        "tone": "light"
+      }
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("dictated_tone_one", () => {
+        pm.response.to.have.status(200);
+        const result=pm.response.json();
+        pm.environment.set("flow_revision",result.revision);
+      });
+order: 7923.3

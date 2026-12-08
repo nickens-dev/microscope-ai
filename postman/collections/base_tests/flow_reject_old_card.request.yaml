@@ -10,7 +10,8 @@ body:
       "expectedRevision": {{flow_revision}},
       "cardIds": [
         "{{period_id}}"
-      ]
+      ],
+      "cardVersions": {"{{period_id}}": 1}
     }
 scripts:
   - type: afterResponse

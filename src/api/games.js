@@ -84,3 +84,18 @@ export function actOnFlow(gameId, input) {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
   });
 }
+
+export function listContributions(gameId) {
+  return requestGame(`/api/games/${encodeURIComponent(gameId)}/contributions`);
+}
+
+export function cardVersions(gameId, cardId) {
+  return requestGame(`/api/games/${encodeURIComponent(gameId)}/cards/${encodeURIComponent(cardId)}/versions`);
+}
+
+export const listOracles = () => requestGame('/api/setup/oracles');
+export const rollOracle = (id, input={}) => requestGame(`/api/setup/oracles/${encodeURIComponent(id)}/roll`,{
+  method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input),
+});
+export const listReferenceDecks = () => requestGame('/api/reference/decks');
+export const getReferenceDeck = (id, query='', kind='') => requestGame(`/api/reference/decks/${encodeURIComponent(id)}?q=${encodeURIComponent(query)}${kind ? `&kind=${encodeURIComponent(kind)}` : ''}`);

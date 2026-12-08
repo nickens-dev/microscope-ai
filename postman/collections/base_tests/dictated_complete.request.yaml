@@ -1,0 +1,27 @@
+$kind: http-request
+name: dictated_complete
+url: "{{base_url}}/api/games/{{game_id}}/flow/actions"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "action": "scene",
+      "expectedRevision": {{flow_revision}},
+      "scene": {
+        "kind": "complete",
+        "cardId": "{{flow_lens_scene_id}}",
+        "seat": 1
+      }
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("dictated_complete", () => {
+        pm.response.to.have.status(200);
+        const result=pm.response.json();
+        pm.environment.set("flow_revision",result.revision);
+        pm.expect(result.state.scenes[pm.environment.get("flow_lens_scene_id")].phase).to.eql("complete");
+      });
+order: 7923.5

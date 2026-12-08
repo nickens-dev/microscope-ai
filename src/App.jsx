@@ -1,4 +1,8 @@
 import GameFlow from "./GameFlow.jsx";
+import ScenePanel from "./ScenePanel.jsx";
+import CardHistory from "./CardHistory.jsx";
+import SetupOracle from "./SetupOracle.jsx";
+import ReferenceLibrary from "./ReferenceLibrary.jsx";
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createCard, createGame, deleteGame, getGame, listCards, listGames, updateCard } from "./api/games.js";
 
@@ -134,6 +138,8 @@ function Setup({ players, setPlayers, title, setTitle, bigPicture, setBigPicture
     <form className="setup-panel" onSubmit={onStart} aria-busy={isCreating}>
       {error && <p className="setup-error" role="alert">{error}</p>}
       <SavedGames onResume={onResume} disabled={isCreating} />
+      <SetupOracle onBigPicture={setBigPicture} hasBigPicture={Boolean(bigPicture)} disabled={isCreating} />
+      <ReferenceLibrary />
       <fieldset className="setup-fields" disabled={isCreating}>
       <div className="history-fields">
         <label htmlFor="history-title">History title</label>
@@ -173,11 +179,12 @@ function cardContent(card) {
   return { title: card.title, summary: card.summary, body: card.body, notes: card.notes, tone: card.tone };
 }
 
-function CardEditor({ card, gameId, onSaved, onDirty, onBusy, blocked }) {
+function CardEditor({ card, gameId, onSaved, onDirty, onBusy, blocked, completedScene }) {
   const [draft, setDraft] = useState(() => cardContent(card));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [correctionReason, setCorrectionReason] = useState("");
   const savingRef = useRef(false);
   const dirty = JSON.stringify(draft) !== JSON.stringify(cardContent(card));
 
@@ -198,11 +205,12 @@ function CardEditor({ card, gameId, onSaved, onDirty, onBusy, blocked }) {
     setError("");
     setNotice("");
     try {
-      const saved = await updateCard(gameId, card.id, { ...draft, title: draft.title.trim() });
+      const saved = await updateCard(gameId, card.id, { ...draft, title: draft.title.trim(), expectedRevision:card.revision, correctionReason });
       onSaved(saved);
       setDraft(cardContent(saved));
       onDirty(false);
       setNotice("Card saved.");
+      setCorrectionReason("");
     } catch (error) {
       setError(error.message);
     } finally {
@@ -215,17 +223,19 @@ function CardEditor({ card, gameId, onSaved, onDirty, onBusy, blocked }) {
   return <form className="card-editor" onSubmit={save}>
     <fieldset disabled={saving || blocked}>
       <label>Card title<input required maxLength={200} value={draft.title} onChange={e => change('title', e.target.value)} /></label>
-      <label>Summary<textarea value={draft.summary} onChange={e => change('summary', e.target.value)} /></label>
-      <label>Tone<select value={draft.tone} onChange={e => change('tone', e.target.value)}><option value="light">Light</option><option value="dark">Dark</option></select></label>
-      <label>Card details<textarea value={draft.body} onChange={e => change('body', e.target.value)} /></label>
+      <label>Summary<textarea disabled={completedScene} value={draft.summary} onChange={e => change('summary', e.target.value)} /></label>
+      <label>Tone<select disabled={completedScene} value={draft.tone} onChange={e => change('tone', e.target.value)}><option value="light">Light</option><option value="dark">Dark</option></select></label>
+      <label>Card details<textarea disabled={completedScene} value={draft.body} onChange={e => change('body', e.target.value)} /></label>
+      {completedScene && <p>Use the Scene correction controls below to change its recorded result or Tone.</p>}
       <label>Thread notes<textarea value={draft.notes} onChange={e => change('notes', e.target.value)} /></label>
+      {card.accepted && <><p>This card has accepted history. Changes are recorded as corrections; prior accepted content remains available below.</p><label>Correction reason<textarea required maxLength={2000} value={correctionReason} onChange={e=>setCorrectionReason(e.target.value)} /></label></>}
       <div className="card-editor-actions">
         <button type="submit" disabled={!dirty}>{saving ? "Saving…" : "Save card"}</button>
-        <button type="button" disabled={!dirty} onClick={() => {
-          setDraft(cardContent(card)); onDirty(false); setError(""); setNotice("");
-        }}>Discard edits</button>
       </div>
     </fieldset>
+    <button type="button" disabled={!dirty || saving} onClick={() => {
+      setDraft(cardContent(card)); setCorrectionReason(""); onDirty(false); setError(""); setNotice("");
+    }}>Discard edits</button>
     <p role="status">{notice || (dirty ? "Unsaved changes" : "")}</p>
     {error && <p className="card-error" role="alert">{error}</p>}
   </form>;
@@ -252,6 +262,7 @@ function Game({ game, onExit }) {
   const [flow, setFlow] = useState(null)
   const [flowBusy, setFlowBusy] = useState(true)
   const [flowDirty, setFlowDirty] = useState(false)
+  const [sceneDirty, setSceneDirty] = useState(false)
   const [placement, setPlacement] = useState("")
   useEffect(() => { setPlacement("") }, [selectedId])
 
@@ -267,9 +278,15 @@ function Game({ game, onExit }) {
     return () => { active = false }
   }, [game.id, loadAttempt])
 
+  useEffect(() => {
+    const action=flow?.recentActions.at(-1)
+    if(!['advance','first_pass','undo'].includes(action?.kind) && !(action?.kind === 'scene' && ['complete','correct'].includes(action.payload.scene?.kind))) return
+    setLoadAttempt(attempt=>attempt+1)
+  },[flow?.revision])
+
   function selectCard(id) {
     if (pending) return
-    if (dirty && id !== selectedId) {
+    if ((dirty || sceneDirty) && id !== selectedId) {
       setCardError("Save or discard your card edits before selecting another card.")
       return
     }
@@ -279,16 +296,16 @@ function Game({ game, onExit }) {
 
   function leaveGame() {
     if (pending || flowBusy) return
-    if (dirty || flowDirty) { setCardError("Save or discard your card and flow edits before returning to setup."); return }
+    if (dirty || flowDirty || sceneDirty) { setCardError("Save or discard your card, Scene, and flow edits before returning to setup."); return }
     onExit()
   }
 
   useEffect(() => {
-    if (!dirty && !flowDirty) return
+    if (!dirty && !flowDirty && !sceneDirty) return
     const warn = event => { event.preventDefault(); event.returnValue = "" }
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
-  }, [dirty, flowDirty])
+  }, [dirty, flowDirty, sceneDirty])
   const [railOpen, setRailOpen] = useState(true)
   const selected = cards.find(c => c.id === selectedId) || cards[0]
   const parent = cards.find(c => c.id === selected.parent)
@@ -296,7 +313,7 @@ function Game({ game, onExit }) {
   const periods = cards.filter(c => c.type === 'Period').sort((a,b) => a.position - b.position)
   const bounded = selected.type === 'History' && Boolean(flow?.state.startingPeriodId)
   const beforeId = placement || (bounded ? flow.state.endingPeriodId : null)
-  const canAdd = !(flow?.state.step === 'setup' && selected.type === 'Event')
+  const canAdd = !(flow?.state.step === 'setup' && selected.type === 'Event') && flow?.state.sessionStatus !== 'paused' && !flow?.state.activeSceneId && !sceneDirty
   const activePlayer = players.find(p => p.seat === flow?.state.activeSeat)
   const breadcrumb = useMemo(() => {
     const out=[]; let current=selected
@@ -340,11 +357,12 @@ function Game({ game, onExit }) {
 
     <aside className={`turn-rail ${railOpen?'':'closed'}`}>
       <button className="rail-toggle" onClick={()=>setRailOpen(!railOpen)}>{railOpen?'‹':'›'}</button>
-      <GameFlow game={game} cards={cards.filter(card => card.type !== 'History')}
-        blocked={pending || dirty || loadingCards || Boolean(loadError)} onState={setFlow} onBusy={setFlowBusy} onDirty={setFlowDirty} />
+      <GameFlow game={game} cards={cards.filter(card => card.type !== 'History')} externalFlow={flow} onSelectCard={selectCard}
+        blocked={pending || dirty || sceneDirty || loadingCards || Boolean(loadError)} onState={setFlow} onBusy={setFlowBusy} onDirty={setFlowDirty} />
     </aside>
 
     <section className="workspace">
+      <ReferenceLibrary />
       {loadingCards && <p role="status">Loading history cards…</p>}
       {loadError && <div className="card-error" role="alert"><p>{loadError}</p><button onClick={() => setLoadAttempt(loadAttempt + 1)}>Retry loading cards</button></div>}
       {cardError && <p className="card-error" role="alert">{cardError}</p>}
@@ -366,11 +384,15 @@ function Game({ game, onExit }) {
     <aside className="inspector">
       <div className="inspector-top"><span className={`tone-dot ${selected.tone}`}></span><span>{selected.type}</span><button>×</button></div>
       {selected.type === 'History' ? <><h2>{selected.title}</h2><p className="summary">{selected.summary}</p></> :
-        <CardEditor key={selected.id} card={selected} gameId={game.id}
-          onDirty={value => { setDirty(value); setCardError("") }} onBusy={setPending} blocked={flowBusy}
+        <CardEditor key={`${selected.id}:${selected.revision}`} card={selected} gameId={game.id}
+          completedScene={flow?.state.scenes?.[selected.id]?.phase === 'complete'}
+          onDirty={value => { setDirty(value); setCardError("") }} onBusy={setPending} blocked={flowBusy || sceneDirty || flow?.state.sessionStatus === 'paused' || Boolean(flow?.state.activeSceneId)}
           onSaved={saved => setCards(current => current.map(card => card.id === saved.id ? displayCard(saved, game.id) : card))} />}
+      {selected.type === 'Scene' && <ScenePanel key={selected.id} card={selected} cards={cards} game={game} flow={flow}
+        blocked={pending || dirty || flowBusy || loadingCards || Boolean(loadError)} onState={setFlow} onBusy={setPending} onDirty={setSceneDirty} />}
+      {selected.type !== 'History' && <CardHistory game={game} card={selected} revision={flow?.revision} />}
       {parent && <section className="relation"><small>PARENT</small><button onClick={()=>selectCard(parent.id)}><span>{parent.type}</span><strong>{parent.title}</strong><b>↑</b></button></section>}
-      <section className="relation"><div className="relation-label"><small>CHILDREN · CHRONOLOGICAL ORDER</small><span>{children.length}</span></div>{children.map(c=><button onClick={()=>selectCard(c.id)} key={c.id}><span>{c.type}{c.id === flow?.state.startingPeriodId ? ' · Starting bookend' : c.id === flow?.state.endingPeriodId ? ' · Ending bookend' : ''}</span><strong>{c.title}</strong><b>→</b></button>)}{selected.type!=='Scene'&&<><label>New card placement<select value={beforeId || ''} disabled={pending || flowBusy} onChange={e => setPlacement(e.target.value)}>{!bounded && <option value="">After all existing cards</option>}{children.filter(c => !bounded || c.id !== flow.state.startingPeriodId).map(c => <option key={c.id} value={c.id}>Before {c.title}</option>)}</select></label><button className="add-child" disabled={pending || flowBusy || loadingCards || Boolean(loadError) || !canAdd} onClick={addChild}>+ Add {selected.type==='History'?'Period':selected.type==='Period'?'Event':'Scene'}</button>{!canAdd && <p>Scenes become available after setup.</p>}</>}</section>
+      <section className="relation"><div className="relation-label"><small>CHILDREN · CHRONOLOGICAL ORDER</small><span>{children.length}</span></div>{children.map(c=><button onClick={()=>selectCard(c.id)} key={c.id}><span>{c.type}{c.id === flow?.state.startingPeriodId ? ' · Starting bookend' : c.id === flow?.state.endingPeriodId ? ' · Ending bookend' : ''}</span><strong>{c.title}</strong><b>→</b></button>)}{selected.type!=='Scene'&&<><label>New card placement<select value={beforeId || ''} disabled={pending || flowBusy} onChange={e => setPlacement(e.target.value)}>{!bounded && <option value="">After all existing cards</option>}{children.filter(c => !bounded || c.id !== flow.state.startingPeriodId).map(c => <option key={c.id} value={c.id}>Before {c.title}</option>)}</select></label><button className="add-child" disabled={pending || flowBusy || loadingCards || Boolean(loadError) || !canAdd} onClick={addChild}>+ Add {selected.type==='History'?'Period':selected.type==='Period'?'Event':'Scene'}</button>{!canAdd && <p>{flow?.state.sessionStatus === "paused" ? "Resume the session to create cards." : flow?.state.activeSceneId ? "Complete the active Scene before creating another card." : "Scenes become available after setup."}</p>}</>}</section>
     </aside>
   </main>
 }

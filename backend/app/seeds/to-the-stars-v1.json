@@ -1,0 +1,108 @@
+{
+  "id": "to-the-stars-v1",
+  "name": "To the Stars",
+  "sourceTitle": "Microscope Explorer",
+  "author": "Ben Robbins",
+  "sourcePages": [
+    50,
+    51,
+    54,
+    55
+  ],
+  "trends": [
+    "Creation of",
+    "Decline of",
+    "Discovery of",
+    "Destruction of",
+    "Corruption of",
+    "Rejection of"
+  ],
+  "impacts": [
+    "strengthens",
+    "rebuilds",
+    "creates",
+    "destroys",
+    "corrupts",
+    "divides"
+  ],
+  "elements": [
+    [
+      "star",
+      "spores",
+      "space travel",
+      "artificial intelligence",
+      "primitive civilization",
+      "habitable world",
+      "cosmic weapons",
+      "drug"
+    ],
+    [
+      "dead world",
+      "unintelligent lifeforms",
+      "vital energy source",
+      "synthetic people",
+      "splinter race",
+      "corporation",
+      "armada",
+      "xenophobia"
+    ],
+    [
+      "black hole",
+      "expansionism",
+      "medical technology",
+      "artificial life",
+      "human augmentations",
+      "galactic patrol",
+      "an institute",
+      "human exceptionalism"
+    ],
+    [
+      "warp gates",
+      "isolationism",
+      "superior alien civilization",
+      "alien artifacts",
+      "mutations",
+      "a religion",
+      "space pirates",
+      "social equality"
+    ],
+    [
+      "plague",
+      "imperialism",
+      "inferior alien civilization",
+      "hostile ecosystem",
+      "empire",
+      "secret society",
+      "artificial world",
+      "fear of change"
+    ],
+    [
+      "space monsters",
+      "spirit of exploration",
+      "rival alien civilization",
+      "psi talents",
+      "federation",
+      "political party",
+      "sentient star or planet",
+      "naturalism"
+    ]
+  ],
+  "paletteYes": [
+    "Synthetic people with independent cultures",
+    "Alien artifacts with unexplained origins",
+    "Psionic talents",
+    "Sentient stars or planets",
+    "Permanent artificial habitats",
+    "Distinct gene-altered human cultures"
+  ],
+  "paletteNo": [
+    "Faster-than-light communication",
+    "Unrestricted resurrection",
+    "An omniscient force controlling every faction",
+    "Time travel",
+    "A species that is inherently morally superior",
+    "Prophecy that settles every conflict"
+  ],
+  "paletteProvenance": "App-authored discussion examples inspired by Explorer pp.14–17 and 50–55; not a published random Palette table. Use only after table discussion, through normal per-seat Palette participation.",
+  "method": "Six d6: trend, A column, A row, impact, B column, B row. A uses grid columns 1–6; B uses overlapping columns 3–8. Elements may be swapped. Palette examples use the A/B column dice, not additional canon."
+}

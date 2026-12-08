@@ -1,0 +1,22 @@
+$kind: http-request
+name: played_undo_acceptance
+url: "{{base_url}}/api/games/{{game_id}}/flow/actions"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "action": "undo",
+      "expectedRevision": {{flow_revision}}
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("played_undo_acceptance", () => {
+        pm.response.to.have.status(200);
+        const result=pm.response.json();
+        pm.environment.set("flow_revision",result.revision);
+        pm.expect(result.state.step).to.eql("lens_creates"); pm.expect(result.state.scenes[pm.environment.get("played_scene_id")].phase).to.eql("complete");
+      });
+order: 7986

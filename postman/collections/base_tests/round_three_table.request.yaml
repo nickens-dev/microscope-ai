@@ -10,7 +10,8 @@ body:
       "expectedRevision": {{flow_revision}},
       "cardIds": [
         "{{round_three_table_id}}"
-      ]
+      ],
+      "cardVersions": {"{{round_three_table_id}}": 1}
     }
 scripts:
   - type: afterResponse

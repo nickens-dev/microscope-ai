@@ -6,6 +6,7 @@ body:
   type: json
   content: |-
     {
+      "expectedRevision": 1,
       "title": "Updated scene",
       "summary": "Updated summary",
       "body": "Updated details",

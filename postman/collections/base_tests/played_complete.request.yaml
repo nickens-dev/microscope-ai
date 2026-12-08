@@ -1,0 +1,29 @@
+$kind: http-request
+name: played_complete
+url: "{{base_url}}/api/games/{{game_id}}/flow/actions"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "action": "scene",
+      "expectedRevision": {{flow_revision}},
+      "scene": {
+        "kind": "complete",
+        "tableTone": "ambiguous",
+        "reviewedRules": true,
+        "cardId": "{{played_scene_id}}",
+        "seat": 2
+      }
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("played_complete", () => {
+        pm.response.to.have.status(200);
+        const result=pm.response.json();
+        pm.environment.set("flow_revision",result.revision);
+        pm.expect(result.state.scenes[pm.environment.get("played_scene_id")].tone).to.eql("dark");
+      });
+order: 7984

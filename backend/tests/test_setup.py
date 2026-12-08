@@ -12,6 +12,10 @@ from test_cards import GameFixture
 
 class SetupTests(GameFixture):
     def command(self, session, action, **values):
+        if action in {"advance", "first_pass"} and "cardVersions" not in values:
+            from app.provenance import version_for
+            from app.models import CardModel
+            values["cardVersions"] = {str(id):version_for(session.get(CardModel,str(id)),session) if session.get(CardModel,str(id)) else 0 for id in values.get("cardIds",[])}
         current = get_flow(self.game.id,session)
         return apply_flow_action(self.game.id,FlowCommand(action=action,expectedRevision=current.revision,**values),session)
 

@@ -69,6 +69,8 @@ class GameModel(Base):
 
     flow: Mapped[FlowModel | None] = relationship(back_populates="game", cascade="all, delete-orphan", uselist=False)
     flow_actions: Mapped[list[FlowActionModel]] = relationship(back_populates="game", cascade="all, delete-orphan")
+    card_revisions: Mapped[list[CardRevisionModel]] = relationship(viewonly=True)
+    contributions: Mapped[list[ContributionModel]] = relationship(cascade="all, delete-orphan")
 
 
 class PlayerModel(Base):
@@ -129,6 +131,7 @@ class CardModel(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
 
     game: Mapped[GameModel] = relationship(back_populates="cards")
+    revisions: Mapped[list[CardRevisionModel]] = relationship(cascade="all, delete-orphan")
 
 
 class FlowModel(Base):
@@ -153,3 +156,59 @@ class FlowActionModel(Base):
     after: Mapped[dict] = mapped_column(JSON, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
     game: Mapped[GameModel] = relationship(back_populates="flow_actions")
+
+
+class CardRevisionModel(Base):
+    __tablename__ = "card_revisions"
+    __table_args__ = (UniqueConstraint("card_id", "version", name="uq_card_revision_version"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    game_id: Mapped[str] = mapped_column(ForeignKey("games.id"), nullable=False, index=True)
+    card_id: Mapped[str] = mapped_column(ForeignKey("cards.id", ondelete="CASCADE"), nullable=False, index=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    actor_seat: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    round_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    step: Mapped[str] = mapped_column(String(30), nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    content: Mapped[dict] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+
+class ContributionModel(Base):
+    __tablename__ = "contributions"
+    __table_args__ = (UniqueConstraint("game_id", "action_revision", name="uq_contribution_action"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    game_id: Mapped[str] = mapped_column(ForeignKey("games.id"), nullable=False, index=True)
+    action_revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    seat: Mapped[int] = mapped_column(Integer, nullable=False)
+    round_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    step: Mapped[str] = mapped_column(String(30), nullable=False)
+    focus: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    legacy_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    snapshots: Mapped[list] = mapped_column(JSON, nullable=False)
+    withdrawn_at_revision: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+
+class ReferenceResourceModel(Base):
+    __tablename__ = "reference_resources"
+    id: Mapped[str] = mapped_column(String(100),primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20),nullable=False)
+    title: Mapped[str] = mapped_column(String(200),nullable=False)
+    source_hash: Mapped[str] = mapped_column(String(64),nullable=False)
+    data: Mapped[dict] = mapped_column(JSON,nullable=False)
+    cards: Mapped[list[ReferenceCardModel]] = relationship(cascade="all, delete-orphan",order_by="ReferenceCardModel.ordinal")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),nullable=False,default=utc_now)
+
+
+class ReferenceCardModel(Base):
+    __tablename__ = "reference_cards"
+    id: Mapped[str] = mapped_column(String(36),primary_key=True)
+    resource_id: Mapped[str] = mapped_column(ForeignKey("reference_resources.id"),nullable=False,index=True)
+    parent_id: Mapped[str | None] = mapped_column(ForeignKey("reference_cards.id",deferrable=True,initially="DEFERRED"),nullable=True)
+    kind: Mapped[str] = mapped_column(String(10),nullable=False)
+    title: Mapped[str] = mapped_column(String(300),nullable=False)
+    body: Mapped[str] = mapped_column(Text,nullable=False)
+    author: Mapped[str | None] = mapped_column(String(100),nullable=True)
+    ordinal: Mapped[int] = mapped_column(Integer,nullable=False)
+    position: Mapped[int] = mapped_column(Integer,nullable=False)
+    data: Mapped[dict] = mapped_column(JSON,nullable=False)

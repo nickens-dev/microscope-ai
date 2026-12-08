@@ -1,0 +1,28 @@
+$kind: http-request
+name: played_cast_one
+url: "{{base_url}}/api/games/{{game_id}}/flow/actions"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "action": "scene",
+      "expectedRevision": {{flow_revision}},
+      "scene": {
+        "kind": "cast",
+        "cardId": "{{played_scene_id}}",
+        "seat": 1,
+        "character": "The keeper",
+        "reviewedRules": true
+      }
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("played_cast_one", () => {
+        pm.response.to.have.status(200);
+        const result=pm.response.json();
+        pm.environment.set("flow_revision",result.revision);
+      });
+order: 7973

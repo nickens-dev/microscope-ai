@@ -1,0 +1,27 @@
+$kind: http-request
+name: played_accept
+url: "{{base_url}}/api/games/{{game_id}}/flow/actions"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "action": "advance",
+      "expectedRevision": {{flow_revision}},
+      "cardIds": [
+        "{{played_event_id}}",
+        "{{played_scene_id}}"
+      ],
+      "cardVersions": {"{{played_event_id}}": 1, "{{played_scene_id}}": 2}
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("played_accept", () => {
+        pm.response.to.have.status(200);
+        const result=pm.response.json();
+        pm.environment.set("flow_revision",result.revision);
+        pm.expect(result.state.step).to.eql("table_creates");
+      });
+order: 7985

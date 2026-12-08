@@ -163,6 +163,11 @@ class CardContentInput(BaseModel):
         return self
 
 
+class UpdateCardInput(CardContentInput):
+    expectedRevision: int = Field(ge=0)
+    correctionReason: str = Field(default="", max_length=2000)
+
+
 class CreateCardInput(CardContentInput):
     type: CardType
     parent_id: UUID | None = Field(default=None, alias="parentId")
@@ -179,6 +184,11 @@ class CardResponse(CardContentInput):
     position: int
     created_at: datetime = Field(alias="createdAt")
     updated_at: datetime = Field(alias="updatedAt")
+    revision: int = 0
+    creatorSeat: int | None = None
+    creationRound: int | None = None
+    creationStep: str | None = None
+    accepted: bool = False
 
     model_config = {"populate_by_name": True, "from_attributes": True}
 
@@ -205,6 +215,105 @@ class LegacyRecord(BaseModel):
     sourceCardIds: list[str] = Field(default_factory=list)
     sourceRound: int | None = None
     history: list[LegacyChange] = Field(default_factory=list)
+
+
+class SceneCast(BaseModel):
+    seat: int
+    character: str
+    role: Literal["main", "time", "background"] = "main"
+    requiredCharacter: str | None = None
+
+
+class SceneEntry(BaseModel):
+    id: str
+    seat: int
+    kind: Literal["character_action", "character_fate", "world", "secondary", "belief", "hearsay", "thought", "dictation", "push_result"]
+    text: str
+    targetSeat: int | None = None
+    perception: str = ""
+
+
+class PushSupport(BaseModel):
+    proposalId: str
+    strength: int = Field(ge=1, le=5)
+
+
+class PushState(BaseModel):
+    targetId: str | None = None
+    proposals: list[dict] = Field(default_factory=list)
+    votes: list[dict] = Field(default_factory=list)
+    votedSeats: list[int] = Field(default_factory=list)
+    totals: dict[str, int] = Field(default_factory=dict)
+    winnerId: str | None = None
+    ruling: str = ""
+    unseenFact: bool = False
+    changesKnowledge: bool = False
+    affectedSeats: list[int] = Field(default_factory=list)
+    knowledgeConsents: list[int] = Field(default_factory=list)
+    scope: str = "world"
+    enactmentMode: Literal["narrate", "play"] | None = None
+
+
+class SceneState(BaseModel):
+    cardId: str
+    mode: Literal["dictated", "played"]
+    phase: Literal["dictation", "cast", "thoughts", "play", "push_proposals", "push_votes", "push_resolve", "closure", "tone", "complete"]
+    creatorSeat: int
+    roundNumber: int
+    creationStep: str
+    creationSession: int | None = None
+    question: str
+    setting: str
+    requiredCharacters: list[str] = Field(default_factory=list)
+    bannedCharacters: list[str] = Field(default_factory=list)
+    order: list[int] = Field(default_factory=list)
+    cast: list[SceneCast] = Field(default_factory=list)
+    thoughts: list[SceneEntry] = Field(default_factory=list)
+    transcript: list[SceneEntry] = Field(default_factory=list)
+    answer: str = ""
+    moot: bool = False
+    mootReason: str = ""
+    closureConfirmations: list[int] = Field(default_factory=list)
+    toneViews: dict[str, Literal["light", "dark", "ambiguous"]] = Field(default_factory=dict)
+    tone: Literal["light", "dark"] | None = None
+    toneBasis: str = ""
+    push: PushState | None = None
+    pushes: list[PushState] = Field(default_factory=list)
+    setupHistory: list[dict] = Field(default_factory=list)
+
+
+class SceneCommand(BaseModel):
+    kind: Literal["begin", "revise_setup", "dictate", "cast", "thought", "narrate", "start_push", "propose", "open_vote", "vote", "consent_push", "resolve_push", "request_close", "confirm_close", "tone", "complete", "correct"]
+    cardId: UUID
+    seat: int = Field(ge=1, le=5)
+    mode: Literal["dictated", "played"] = "dictated"
+    question: str = Field(default="", max_length=2000)
+    setting: str = Field(default="", max_length=10000)
+    text: str = Field(default="", max_length=20000)
+    answer: str = Field(default="", max_length=10000)
+    requiredCharacters: list[str] = Field(default_factory=list, max_length=2)
+    bannedCharacters: list[str] = Field(default_factory=list, max_length=2)
+    character: str = Field(default="", max_length=2000)
+    role: Literal["main", "time", "background"] = "main"
+    requiredCharacter: str | None = None
+    entryKind: Literal["character_action", "character_fate", "world", "secondary", "belief", "hearsay"] = "character_action"
+    perception: str = Field(default="", max_length=2000)
+    pushScope: Literal["world", "secondary", "character_perception", "character_fate", "unseen"] = "world"
+    resolutionMode: Literal["narrate", "play"] = "play"
+    targetSeat: int | None = Field(default=None, ge=1, le=5)
+    targetId: UUID | None = None
+    proposalId: UUID | None = None
+    supports: list[PushSupport] = Field(default_factory=list, max_length=2)
+    reviewedRules: bool = False
+    unseenFact: bool = False
+    changesKnowledge: bool = False
+    affectedSeats: list[int] = Field(default_factory=list, max_length=5)
+    moot: bool = False
+    agree: bool = True
+    tone: Literal["light", "dark", "ambiguous"] = "ambiguous"
+    tableTone: Literal["light", "dark", "ambiguous"] | None = None
+    reason: str = Field(default="", max_length=2000)
+    model_config = {"extra": "forbid"}
 
 
 class FlowState(BaseModel):
@@ -235,6 +344,11 @@ class FlowState(BaseModel):
     pendingLegacyId: str | None = None
     pendingLegacyOwnerSeat: int | None = None
     legacyResumeBaseline: bool = False
+    scenes: dict[str, SceneState] = Field(default_factory=dict)
+    activeSceneId: str | None = None
+    sessionStatus: Literal["running", "paused"] = "running"
+    sessionNumber: int = 1
+    stopAfterRound: bool = False
 
     @model_validator(mode="before")
     @classmethod
@@ -254,16 +368,19 @@ class FlowState(BaseModel):
 
 
 class FlowCommand(BaseModel):
-    action: Literal["start", "set_bookends", "palette_entry", "palette_decline", "first_pass", "set_focus", "advance", "set_legacy", "keep_legacy", "preserve_legacy", "finish_replacement", "select_legacy", "assign_legacy", "finish", "undo"]
+    action: Literal["start", "set_bookends", "palette_entry", "palette_decline", "first_pass", "set_focus", "advance", "set_legacy", "keep_legacy", "preserve_legacy", "finish_replacement", "select_legacy", "assign_legacy", "scene", "pause", "resume", "plan_pause", "finish", "undo"]
     expectedRevision: int = Field(ge=0)
     text: str = Field(default="", max_length=2000)
     cardIds: list[UUID] = Field(default_factory=list, max_length=2)
+    cardVersions: dict[str, int] = Field(default_factory=dict)
     paletteYes: str = Field(default="", max_length=10000)
     paletteNo: str = Field(default="", max_length=10000)
     seat: int | None = Field(default=None, ge=1, le=5)
     paletteKind: Literal["yes", "no"] = "yes"
     legacyId: UUID | None = None
     sourceCardIds: list[UUID] = Field(default_factory=list, max_length=100)
+    scene: SceneCommand | None = None
+    stopAfterRound: bool = True
     model_config = {"extra": "forbid"}
 
 

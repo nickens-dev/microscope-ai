@@ -11,7 +11,8 @@ body:
       "seat": 1,
       "cardIds": [
         "{{first_pass_one_id}}"
-      ]
+      ],
+      "cardVersions": {"{{first_pass_one_id}}": 1}
     }
 scripts:
   - type: afterResponse

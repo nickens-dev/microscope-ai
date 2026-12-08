@@ -11,7 +11,8 @@ body:
       "cardIds": [
         "{{round_two_close_period_id}}",
         "{{round_two_close_event_id}}"
-      ]
+      ],
+      "cardVersions": {"{{round_two_close_period_id}}": 1, "{{round_two_close_event_id}}": 1}
     }
 scripts:
   - type: afterResponse

@@ -6,7 +6,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 from app.flow import get_flow, apply_flow_action
 from app.main import create_game, create_card, list_cards
-from app.models import FlowModel
+from app.models import FlowModel, GameModel
 from app.schemas import CreateGameInput, CreateCardInput, FlowCommand
 from test_cards import GameFixture
 import test_flow
@@ -17,6 +17,14 @@ class RoundRuleTests(GameFixture):
     prepare = test_flow.FlowTests.prepare
     start = test_flow.FlowTests.start
     contribute = test_flow.FlowTests.contribute
+
+    def complete_scene(self, session, card):
+        state=get_flow(self.game.id,session).state
+        self.command(session,"scene",scene={"kind":"begin","cardId":str(card.id),"seat":state.activeSeat,"question":"What happened?","setting":"Here","reviewedRules":True})
+        self.command(session,"scene",scene={"kind":"dictate","cardId":str(card.id),"seat":state.activeSeat,"text":"It happened.","answer":"The answer"})
+        for seat in range(1,len(session.get(GameModel,str(self.game.id)).players)+1):
+            self.command(session,"scene",scene={"kind":"tone","cardId":str(card.id),"seat":seat,"tone":"light"})
+        self.command(session,"scene",scene={"kind":"complete","cardId":str(card.id),"seat":state.activeSeat})
 
     def reject(self, operation):
         with self.assertRaises(HTTPException) as error:
@@ -63,6 +71,8 @@ class RoundRuleTests(GameFixture):
                     outer_parent=None if pair[0]=="Period" else next(c.id for c in list_cards(self.game.id,session) if c.type=="Period")
                     outer=self.create(session,pair[0],outer_parent)
                     inner=self.create(session,pair[1],outer.id)
+                    if inner.type == "Scene":
+                        self.complete_scene(session,inner)
                     flow=self.command(session,"advance",cardIds=[inner.id,outer.id])
                     self.assertEqual((flow.state.step,flow.state.activeSeat),("choose_legacy",(flow.state.lensSeat-2)%players+1))
                     self.assertTrue({str(outer.id),str(inner.id)} <= set(flow.state.roundCardIds))
@@ -79,6 +89,7 @@ class RoundRuleTests(GameFixture):
             sibling=self.create(session)
             event=self.create(session,"Event",period.id)
             scene=self.create(session,"Scene",event.id)
+            self.complete_scene(session,scene)
             for ids in [[period.id,sibling.id],[period.id,scene.id],[old,event.id],[uuid4()],[event.id,event.id]]:
                 self.reject(lambda:self.command(session,"advance",cardIds=ids))
             self.command(session,"advance",cardIds=[scene.id,event.id])

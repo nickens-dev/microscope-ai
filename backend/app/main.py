@@ -20,9 +20,11 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.database import Base, engine, get_database_session
 from app.flow import router as flow_router
-from app.models import CardModel, GameModel, PlayerModel, FlowModel, utc_now
+from app.reference import router as reference_router, seed_library
+from app.models import CardModel, GameModel, PlayerModel, FlowModel, CardRevisionModel, ContributionModel, utc_now
+from app.provenance import card_response, record_version, version_for, ensure_baseline, was_accepted, contribution_response
 from app.schemas import (
-    CardContentInput, CardResponse, CreateCardInput,
+    CardContentInput, UpdateCardInput, CardResponse, CreateCardInput,
     CreateGameInput,
     GameResponse,
     GameStatus,
@@ -39,7 +41,9 @@ app = FastAPI(
 )
 
 app.include_router(flow_router)
+app.include_router(reference_router)
 Base.metadata.create_all(bind=engine)
+seed_library(engine)
 
 # ---------------------------------------------------------------------------
 # HEALTH ROUTES
@@ -162,7 +166,7 @@ def list_cards(game_id: UUID, session: Session = Depends(get_database_session)) 
         select(CardModel).where(CardModel.game_id == str(game_id))
         .order_by(CardModel.position, CardModel.created_at, CardModel.id)
     )
-    return [CardResponse.model_validate(card) for card in cards]
+    return [card_response(card, session) for card in cards]
 
 
 @app.post("/api/games/{game_id}/cards", response_model=CardResponse, status_code=201)
@@ -172,6 +176,9 @@ def create_card(game_id: UUID, card: CreateCardInput, session: Session = Depends
     session.execute(insert(FlowModel).values(game_id=str(game_id), revision=0, state=FlowState().model_dump()).on_conflict_do_nothing(index_elements=["game_id"]))
     session.expire_all()
     state = FlowState.model_validate(session.get(FlowModel, str(game_id)).state)
+    if state.sessionStatus == "paused" or state.activeSceneId:
+        session.rollback()
+        raise HTTPException(422, "Resume the session and complete any active Scene before creating another card.")
     parent_id = str(card.parent_id) if card.parent_id else None
     if parent_id is None:
         expected_type = "Period"
@@ -212,21 +219,59 @@ def create_card(game_id: UUID, card: CreateCardInput, session: Session = Depends
         position=position,
     )
     session.add(created)
+    session.flush()
+    record_version(created, state, session, reason="Draft created", new=True)
     game.updated_at = utc_now()
     session.commit()
     session.refresh(created)
-    return CardResponse.model_validate(created)
+    return card_response(created, session)
 
 
 @app.put("/api/games/{game_id}/cards/{card_id}", response_model=CardResponse)
-def update_card(game_id: UUID, card_id: UUID, content: CardContentInput, session: Session = Depends(get_database_session)) -> CardResponse:
+def update_card(game_id: UUID, card_id: UUID, content: UpdateCardInput, session: Session = Depends(get_database_session)) -> CardResponse:
     game = require_game(game_id, session)
+    session.execute(insert(FlowModel).values(game_id=str(game_id), revision=0, state=FlowState().model_dump()).on_conflict_do_nothing(index_elements=["game_id"]))
+    session.expire_all()
+    state = FlowState.model_validate(session.get(FlowModel, str(game_id)).state)
+    def reject(message, code=422):
+        session.rollback()
+        raise HTTPException(code, message)
+    if state.sessionStatus == "paused" or state.activeSceneId:
+        reject("Resume the session and complete any active Scene before editing cards.")
     card = session.get(CardModel, str(card_id))
     if card is None or card.game_id != str(game_id):
         raise HTTPException(status_code=404, detail="Card not found in this game")
-    for field, value in content.model_dump().items():
+    if getattr(content, "expectedRevision", version_for(card, session)) != version_for(card, session):
+        reject("Card changed. Reload before saving your edits.", 409)
+    reason = getattr(content, "correctionReason", "").strip()
+    if was_accepted(card, session) and not reason:
+        reject("This card has accepted history. Record a correction reason; accepted snapshots remain unchanged.")
+    scene = state.scenes.get(card.id)
+    if scene and scene.phase == "complete" and any(getattr(content, field) != getattr(card, field) for field in ("summary", "body", "tone")):
+        reject("Use the Scene correction controls to change a completed Scene's result or Tone.")
+    ensure_baseline(card, session)
+    for field, value in content.model_dump(exclude={"expectedRevision", "correctionReason"}).items():
         setattr(card, field, value)
+    record_version(card, state, session, reason=reason or "Draft edited", scene=scene)
     game.updated_at = utc_now()
     session.commit()
     session.refresh(card)
-    return CardResponse.model_validate(card)
+    return card_response(card, session)
+
+
+@app.get("/api/games/{game_id}/contributions")
+def list_contributions(game_id: UUID, session: Session = Depends(get_database_session)):
+    require_game(game_id, session)
+    return [contribution_response(record) for record in session.scalars(select(ContributionModel).where(
+        ContributionModel.game_id == str(game_id)).order_by(ContributionModel.action_revision))]
+
+
+@app.get("/api/games/{game_id}/cards/{card_id}/versions")
+def card_versions(game_id: UUID, card_id: UUID, session: Session = Depends(get_database_session)):
+    require_game(game_id, session)
+    card = session.get(CardModel, str(card_id))
+    if card is None or card.game_id != str(game_id):
+        raise HTTPException(404, "Card not found in this game")
+    return [{"version": item.version, "actorSeat": item.actor_seat, "roundNumber": item.round_number,
+        "step": item.step, "reason": item.reason, "content": item.content, "createdAt": item.created_at.isoformat()}
+        for item in session.scalars(select(CardRevisionModel).where(CardRevisionModel.card_id == card.id).order_by(CardRevisionModel.version))]

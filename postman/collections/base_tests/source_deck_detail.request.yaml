@@ -1,0 +1,14 @@
+$kind: http-request
+name: source_deck_detail
+url: "{{base_url}}/api/reference/decks/magical-girl-godborn-v1"
+method: GET
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("source_deck_detail", () => {
+        pm.response.to.have.status(200);
+        const result=pm.response.json();
+        pm.expect(result.totalCards).to.eql(27); pm.expect(result.referenceOnly).to.eql(true); pm.expect(result.cards.filter(c=>c.kind==="Scene").length).to.eql(6); pm.expect(result.cards.filter(c=>c.tone===null).length).to.eql(3); pm.expect(result.cards.find(c=>c.title==="Secret Wars").author).to.eql("Kjos/Afro");
+      });
+order: 1005

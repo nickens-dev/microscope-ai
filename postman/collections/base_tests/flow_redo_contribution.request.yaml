@@ -10,7 +10,8 @@ body:
       "expectedRevision": {{flow_revision}},
       "cardIds": [
         "{{flow_legacy_event_id}}"
-      ]
+      ],
+      "cardVersions": {"{{flow_legacy_event_id}}": 1}
     }
 scripts:
   - type: afterResponse

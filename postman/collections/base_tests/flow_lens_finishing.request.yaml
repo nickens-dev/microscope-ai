@@ -11,7 +11,8 @@ body:
       "cardIds": [
         "{{flow_closing_event_id}}",
         "{{flow_lens_scene_id}}"
-      ]
+      ],
+      "cardVersions": {"{{flow_closing_event_id}}": 1, "{{flow_lens_scene_id}}": 2}
     }
 scripts:
   - type: afterResponse
