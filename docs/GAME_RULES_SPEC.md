@@ -1,6 +1,6 @@
 # Microscope game rules and flow specification
 
-Reviewed: 2026-12-01.
+Reviewed: 2026-12-08; see [source audit](SOURCE_AUDIT.md) for the latest corrections and Explorer scope.
 
 ## Source and scope
 
@@ -145,19 +145,23 @@ Keep an append-only action record. Application undo must clearly state its scope
 | Turn direction | Normal seats and Lens rotate in increasing seat order; Legacy seat is the preceding seat. | Keep the mapping explicit: left = next seat, right = previous seat. |
 | Focus | Text and actor/round log persist. No semantic relevance check. | Make relation review visible without granting AI veto authority. |
 | Legacy designation | Stable records, one active Legacy per seat, current-Focus accepted source citations, explicit retain/replace, and discarded-Legacy preservation chains. Replacements retain fiction and ownership history. | Acceptance coverage for source validation, ownership limits, identity-preserving chains, undo, restart, and concurrent preservation. Table reviews specificity/actual appearances. Older strings need explicit ownership assignment. |
-| Legacy exploration | Separate selection of any active Legacy, including other owners and earlier rounds, with the target recorded in accepted exploration actions. | Ownership/selection acceptance tests pass. Event or generic Scene remains accepted until dictated Scene mode/completion is implemented; dictated-only enforcement is still open. |
-| Scenes | Generic content fields; no played/dictated mode, explicit answer, cast, or substate. | Implement dictated Question/answer first, then played Scene workflow and Push. |
-| Contributions | Referenced cards must belong to this game, be created during the step, and not be reused; structural nesting is validated. | Add actor/content provenance and Scene completion; table reviews relevance, consistency, and Palette. |
-| Session ending | `finish` is allowed at any `declare_focus`, including before the first round; undo reopens it. | Session pause/resume semantics, last-Focus planning, and stop-after-Legacy behavior without treating completion as a win condition. |
-| Undo | Restores flow state and logs undo; cards remain. | Keep this scope explicit; do not advertise it as reversing fictional facts or card creation. |
+| Legacy exploration | Independently selects any active Legacy, including other owners/earlier rounds, and records the target in contribution provenance. | Events or completed dictated Scenes only; generic/played Scenes are rejected. |
+| Scenes | Dictated and played substates with Question/setting, ordered cast/thoughts, typed transcript, closure review, Tone finalization, and explicit result corrections. Push has fixed proposals, sealed ballots, totals, knowledge-change disclosure, proactive/unopposed proposals, and automatic setup-order tie resolution. | Structural acceptance tests cover 2–5 seats, authority fields, blocked progression, required roles, completion, and pause/restart. Table reviews semantic eligibility and special cases; no automated semantic certification. |
+| Contributions | Version-checked immutable acceptance snapshots record actor, round, phase, Focus or exploration target, card content versions, and completed Scene data. | Tests cover stale content, explicit corrections, immutable original acceptance, withdrawal by flow undo, resubmission, and deletion cleanup. Older missing provenance is identified rather than invented. |
+| Session ending | Explicit immediate pause/resume and last-Focus planning pause after Legacy exploration, preserving roster/main-turn/Scene state and keeping history status independent. | Tests cover mid-Scene refresh/restart, paused write rejection, concurrent resume, and between-round automatic pause. |
+| Undo | Main-flow-only undo withdraws acceptance or reverses a flow choice; saved cards, Scene fiction/results, corrections, and session controls remain. Scene/session actions are not undo targets. | UI states the boundary. Active Scenes block main undo; explicit corrections retain accepted versions. Atomic fictional retcon remains outside this workflow. |
 | AI | Persona profiles; a human enters each seat's actions. | Role-scoped agent context, typed legal actions, review/autonomy settings, and Scene-specific authority. |
 
 ## Delivery order and acceptance gates
 
 1. **Chronology and setup (delivered 2026-12-08):** designated bookends and bounded insertion; Palette participation; exactly one Period/Event First Pass per seat; selectable first Lens. Reject out-of-bounds placement and premature start.
-2. **Correct round and Legacy rules (structural lifecycle delivered 2026-12-08):** both Lens closing pairs, owned Legacies, retention/replacement/preservation chains, and independent active exploration targets. Dictated-only Scene exploration remains part of the Scene-lifecycle gate.
-3. **Scene lifecycle:** save played/dictated mode, Question, setting, answer/moot state, Tone adjudication, and authority; block main-turn advancement until closure. Add cast/thought order and Push tests.
-4. **Provenance and correction:** record accepted contributions, content versions, and session state; test correction/undo boundaries, concurrent commands, reload, and deletion cleanup.
+2. **Correct round and Legacy rules (delivered 2026-12-08):** both Lens closing pairs, owned retention/replacement/preservation chains, independent active exploration targets, and dictated-only completed Scene exploration.
+3. **Scene lifecycle (delivered 2026-12-08):** dictated and played substates, Question/setting/answer/moot, Tone adjudication, ordered cast/thoughts, character-authority fields, and recorded Push workflow. Semantic eligibility and special cases remain table decisions; tied highest totals resolve automatically by Scene setup order.
+4. **Provenance and correction (delivered 2026-12-08):** exact versioned contribution snapshots, explicit content corrections, withdrawal/undo boundaries, and independent session pause/resume. Tests cover concurrent commands, restart, immutable acceptance, and deletion cleanup.
 5. **AI execution:** apply the same seat and character authority to agents; distinguish facts from opinions; never treat retrieved history or a persona prompt as a license to override game rules.
 
 Tests must distinguish normative acceptance cases from intentionally incomplete prototype behavior. Current passing tests validate persistence and the existing guided flow; the audit rows above remain open until their acceptance gates are implemented.
+
+## Source-backed refinements and setup references
+
+The [2026-12-08 source audit](SOURCE_AUDIT.md) records corrections and precise source pages. Push allows one proposal per player, proactive proposals, automatic unopposed wins, setup-order tie resolution, and disclosure of knowledge changes without a separate veto. Background minor characters reveal thoughts and act. World narration records character perception and reaction. Differing initial Tone views require a final table decision before ambiguous Tone can invert the Event. The read-only reference library and Oracle suggestion APIs are independent of live game state.

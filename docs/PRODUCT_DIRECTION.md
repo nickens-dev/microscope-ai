@@ -23,7 +23,7 @@ Game
 
 Each card needs identity, parent, chronological sibling position, description, Tone, creator, and creation turn. A Scene additionally needs played/dictated mode, Question, setting, and answer/outcome. Played Scenes add required/banned characters, cast, thoughts, transcript, and conflict resolution. Contribution records are separate from draft card creation.
 
-The current database persists games/players, generic card content, flow snapshots, and flow actions. It does not yet implement the complete target model.
+The database persists games/players, versioned card content, Scene and session substates, flow actions, and exact accepted contribution snapshots with correction/withdrawal history. Dedicated fact indexing, retrieval, and agent execution remain future work.
 
 ## Agent boundary
 
@@ -41,10 +41,12 @@ The agent proposes a typed action. The engine validates structural permissions, 
 ## Next slices
 
 1. Delivered: chronological insertion and explicit bookend bounds; structured Palette passes, per-seat First Pass, and first-Lens selection.
-2. Delivered: both Lens closing pairs and owned Legacy retention/replacement/preservation with a separate active exploration target. Dictated-only Scene exploration awaits Scene mode/completion.
-3. Dictated Scene completion, then played Scene setup, character authority, and Push.
-4. Contribution provenance, correction/undo scope, and session pause/resume.
+2. Delivered: both Lens closing pairs and owned Legacy retention/replacement/preservation with a separate active exploration target. Completed dictated-only Scene exploration is enforced.
+3. Delivered: dictated completion, played cast/thought/play/closure/Tone phases, character-authority fields, and recorded Push workflow with table review of semantic/special cases and automatic setup-order ties.
+4. Delivered: versioned acceptance snapshots, immutable card content history, explicit correction/flow-undo scope, and session pause/resume with last-Focus intent.
 5. Provider-neutral agent execution and retrieval inspection with per-seat autonomy settings.
 6. Export/import and read-only history sharing.
 
 The existing persistent setup, cards, round loop, flow-only undo, and deletion are foundation work. See the rules audit and acceptance gates before extending their behavior.
+
+Source audit and reference tools: see [SOURCE_AUDIT.md](SOURCE_AUDIT.md). One versioned Explorer Oracle accelerates Big Picture drafting; app-authored Palette examples fill normal Palette drafts. The Godborn history is a separate searchable reference library, with source provenance and unresolved labels retained. Explorer alternate game variants remain future scope.
